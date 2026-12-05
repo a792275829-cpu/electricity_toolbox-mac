@@ -248,9 +248,10 @@ export function DateFields({
   optional?: boolean;
   label: string;
 }) {
-  const [popup, setPopup] = useState<{ draftStart: string | null } | null>(
-    null,
-  );
+  const [popup, setPopup] = useState<{
+    field: "start" | "end";
+    draftStart: string | null;
+  } | null>(null);
   const [cursor, setCursor] = useState({ value: "", side: 0 });
   const [errors, setErrors] = useState({ start: "", end: "" });
   const moveFocus = useRef(false);
@@ -258,9 +259,9 @@ export function DateFields({
     start: shiftDate(start, 0),
     end: shiftDate(end ?? "", 0),
   });
-  const trigger = useRef<HTMLElement | null>(null);
-  const calendarButton = useRef<HTMLButtonElement>(null);
+  const activeField = popup?.field;
   const isOpen = popup !== null;
+  const popupId = `${id}-calendar-popup`;
   const [month, setMonth] = useState(
     () => new Date(parsed(start).getFullYear(), parsed(start).getMonth(), 1),
   );
@@ -271,17 +272,20 @@ export function DateFields({
   const box = useRef<HTMLDivElement>(null);
   const a = useRef<HTMLInputElement>(null);
   const b = useRef<HTMLInputElement>(null);
+  function focusCalendarDay() {
+    box.current
+      ?.querySelector<HTMLButtonElement>('button[tabindex="0"]')
+      ?.focus({ preventScroll: true });
+  }
   useLayoutEffect(() => {
     if (!popup || !moveFocus.current) return;
     moveFocus.current = false;
-    document
-      .getElementById(`${id}-calendar-${cursor.side}-${cursor.value}`)
-      ?.focus({ preventScroll: true });
-  }, [id, popup, cursor]);
+    focusCalendarDay();
+  }, [popup, cursor]);
   useLayoutEffect(() => {
-    if (!isOpen) return;
+    if (!activeField) return;
     const place = () => {
-      const anchor = a.current;
+      const anchor = (activeField === "start" ? a : b).current;
       const pane = box.current;
       if (!anchor || !pane) return;
       const rect = anchor.getBoundingClientRect();
@@ -310,7 +314,7 @@ export function DateFields({
       window.removeEventListener("resize", place);
       document.removeEventListener("scroll", place, true);
     };
-  }, [isOpen, popup?.draftStart]);
+  }, [activeField, popup?.draftStart]);
   useEffect(() => {
     if (a.current) a.current.value = start;
     const valid = shiftDate(start, 0);
@@ -323,25 +327,31 @@ export function DateFields({
   }, [end]);
   useEffect(() => {
     if (!isOpen) return;
-    const outside = (event: PointerEvent) => {
+    const outside = (event: Event) => {
       if (
         !box.current?.contains(event.target as Node) &&
-        (range || event.target !== a.current) &&
-        !calendarButton.current?.contains(event.target as Node)
+        event.target !== a.current &&
+        event.target !== b.current
       )
         setPopup(null);
     };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [isOpen, range]);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [isOpen]);
   function dismiss(restoreFocus = false) {
     setPopup(null);
-    if (restoreFocus) trigger.current?.focus();
+    if (restoreFocus) (activeField === "end" ? b : a).current?.focus();
   }
-  function show(side: "start" | "end", control: HTMLElement, focusDay = false) {
+  function show(side: "start" | "end", focusDay = false) {
     if (disabled) return;
-    if (popup && !focusDay) return;
-    trigger.current = control;
+    if (activeField === side) {
+      if (focusDay) focusCalendarDay();
+      return;
+    }
     const raw = (side === "start" ? a : b).current?.value ?? "";
     const current = parsed(
       shiftDate(raw, 0) ||
@@ -356,6 +366,7 @@ export function DateFields({
     setCursor({ side: 0, value: iso(current) });
     const first = shiftDate(a.current?.value ?? start, 0);
     setPopup({
+      field: side,
       draftStart: side === "end" && (first || optional) ? first : null,
     });
   }
@@ -388,7 +399,7 @@ export function DateFields({
   function pick(value: string, both = false) {
     if (!popup) return;
     if (range && !both && popup.draftStart === null) {
-      setPopup({ draftStart: value });
+      setPopup({ ...popup, draftStart: value });
       return;
     }
     let first = both || !range ? value : (popup.draftStart ?? "");
@@ -542,25 +553,27 @@ export function DateFields({
         ref={a}
         id={`${id}-start`}
         aria-label={range ? `${label} 开始日期` : label}
+        aria-haspopup="dialog"
+        aria-controls={activeField === "start" ? popupId : undefined}
+        aria-keyshortcuts="ArrowDown"
         aria-invalid={!!errors.start || undefined}
         aria-describedby={errors.start ? `${id}-date-start-error` : undefined}
         onInput={(event) => {
+          dismiss();
           setErrors((previous) => ({ ...previous, start: "" }));
           onChange(event.currentTarget.value, b.current?.value ?? end);
         }}
         data-field={range ? "start_date" : id}
         defaultValue={start}
         disabled={disabled}
-        onClick={
-          range ? undefined : (event) => show("start", event.currentTarget)
-        }
+        onClick={() => show("start")}
         onBlur={(event) => {
           void normalize(event.target, "start");
         }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
-            show("start", event.currentTarget, true);
+            show("start", true);
           }
           if (event.key === "Escape") setPopup(null);
           if (event.key === "Enter") setPopup(null);
@@ -573,24 +586,29 @@ export function DateFields({
             ref={b}
             id={`${id}-end`}
             aria-label={`${label} 结束日期`}
+            aria-haspopup="dialog"
+            aria-controls={activeField === "end" ? popupId : undefined}
+            aria-keyshortcuts="ArrowDown"
             aria-invalid={!!(errors.end || rangeError) || undefined}
             aria-describedby={
               errors.end || rangeError ? `${id}-date-end-error` : undefined
             }
             onInput={(event) => {
+              dismiss();
               setErrors((previous) => ({ ...previous, end: "" }));
               onChange(a.current?.value ?? start, event.currentTarget.value);
             }}
             data-field="end_date"
             defaultValue={end}
             disabled={disabled}
+            onClick={() => show("end")}
             onBlur={(event) => {
               void normalize(event.target, "end");
             }}
             onKeyDown={(event) => {
               if (event.key === "ArrowDown") {
                 event.preventDefault();
-                show("end", event.currentTarget, true);
+                show("end", true);
               }
               if (event.key === "Escape" || event.key === "Enter")
                 setPopup(null);
@@ -598,22 +616,6 @@ export function DateFields({
           />
         </>
       )}
-      <Button
-        ref={calendarButton}
-        id={`${id}-calendar-trigger`}
-        aria-label={`选择${label}`}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? `${id}-calendar-popup` : undefined}
-        disabled={disabled}
-        run={() => {
-          if (isOpen) dismiss(true);
-          else if (calendarButton.current)
-            show("start", calendarButton.current, true);
-        }}
-      >
-        日历
-      </Button>
       {errors.start && (
         <span className="date-error" id={`${id}-date-start-error`} role="alert">
           {errors.start}
@@ -628,7 +630,7 @@ export function DateFields({
         createPortal(
           <div
             ref={box}
-            id={`${id}-calendar-popup`}
+            id={popupId}
             className="tb-calendar"
             role="dialog"
             aria-label={range ? "选择日期范围" : "选择日期"}
@@ -655,7 +657,7 @@ export function DateFields({
               <Button
                 run={() => {
                   moveFocus.current = true;
-                  setPopup({ draftStart: "" });
+                  setPopup({ ...popup, draftStart: "" });
                 }}
               >
                 仅选结束日期
