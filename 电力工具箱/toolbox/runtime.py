@@ -138,17 +138,8 @@ class ToolPaths:
         return self.summary.parent
 
     @property
-    def report_gui(self) -> Path:
-        return (
-            self.workspace
-            / "每日生产经营情况汇报自动生成工具"
-            / "scripts"
-            / "report_gui.py"
-        )
-
-    @property
     def report_scripts_dir(self) -> Path:
-        return self.report_gui.parent
+        return self.workspace / "每日生产经营情况汇报自动生成工具" / "scripts"
 
     @property
     def report_root(self) -> Path:
@@ -177,12 +168,8 @@ class ToolPaths:
         return self.group_upload.parent
 
     @property
-    def wps_writer(self) -> Path:
-        return self.workspace / "wps自动" / "wps_excel_to_kdocs_gui.py"
-
-    @property
     def wps_writer_dir(self) -> Path:
-        return self.wps_writer.parent
+        return self.workspace / "wps自动"
 
     @property
     def wps_writer_logs_dir(self) -> Path:

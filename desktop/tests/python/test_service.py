@@ -49,6 +49,43 @@ class HeadlessProtocolTests(unittest.TestCase):
             values.update(fetch_data=True, generate_word=False)
             self.assertIn("fetch_daily_data.py", plan(ToolPaths(ROOT), "report", "run", values)[0][0][1])
 
+    def test_slow_ui_read_does_not_block_task_polling(self):
+        script = """
+import sys, threading
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd() / 'desktop/python'))
+from service_bridge import DesktopService, serve
+started = threading.Event()
+release = threading.Event()
+original = DesktopService.call
+def controlled(self, method, params):
+    if method == 'ui.local.sheets':
+        started.set()
+        if not release.wait(3):
+            raise RuntimeError('task poll was blocked by the workbook read')
+        return ['Sheet1']
+    if method == 'tasks':
+        if not started.wait(3):
+            raise RuntimeError('workbook read did not start')
+        release.set()
+    return original(self, method, params)
+DesktopService.call = controlled
+serve(Path.cwd())
+"""
+        requests = (
+            {"id": 1, "method": "ui.local.sheets"},
+            {"id": 2, "method": "tasks"},
+        )
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", script], cwd=ROOT, text=True,
+            input="".join(json.dumps(request) + "\n" for request in requests),
+            capture_output=True, timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        replies = {row["id"]: row for row in map(json.loads, proc.stdout.splitlines()) if "id" in row}
+        self.assertEqual(replies[1]["result"], ["Sheet1"])
+        self.assertEqual(replies[2]["result"], [])
+
     def test_real_transport_has_no_tk_and_recovers_from_invalid_json(self):
         script = '''import sys, json
 from pathlib import Path
@@ -271,27 +308,12 @@ class ServiceTaskTests(unittest.TestCase):
         batch = self.service.call('events', dict(after=0))
         self.assertTrue(batch['truncated'])
         self.assertEqual(len(batch['events']), 500)
-    def test_ui_retry_after_an_uncertain_response_reuses_the_accepted_task(self):
-        from toolbox.ui_tasks import RemoteTaskRegistry
-        from toolbox.tasks import CancellationToken
-        service = self.service
-        class UncertainTransport:
-            first = True
-            def call(self, method, params=None):
-                result = service.call(method, params or {})
-                if method == 'start' and self.first:
-                    self.first = False
-                    raise TimeoutError('response lost after acceptance')
-                return result
-        registry = RemoteTaskRegistry(UncertainTransport())
-        values = dict(start_date='2026-10-20', end_date='2026-10-20')
-        with self.assertRaises(TimeoutError):
-            registry.execute_remote('online-energy', 'run', values, CancellationToken(), lambda _: None)
-        task_id = service.registry.snapshots()[0].task_id
+    def test_rpc_retry_after_an_uncertain_response_reuses_the_accepted_task(self):
+        task_id = self.service.call('start', self.params)
         self.finish(task_id)
-        result = registry.execute_remote('online-energy', 'run', values, CancellationToken(), lambda _: None)
-        self.assertTrue(result)
-        self.assertEqual(len(service.registry.snapshots()), 1)
+        self.assertEqual(self.service.call('start', self.params), task_id)
+        self.assertEqual(len(self.service.registry.snapshots()), 1)
+
     def test_wps_inspection_forwards_the_original_range_requests(self):
         from toolbox.workflows import execute_wps
         from unittest.mock import Mock

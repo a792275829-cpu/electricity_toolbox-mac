@@ -1,4 +1,4 @@
-"""Desktop forms; labels and defaults mirror the existing Tk pages."""
+"""Desktop form fields, defaults and available actions."""
 from datetime import date, timedelta
 from pathlib import Path
 from .catalog import default_catalog
@@ -32,7 +32,7 @@ def desktop_catalog(paths):
                           f("end_date", "日前结束日期", "date", day), workbook("workbook", "市场 Excel"),
                           f("overwrite", "覆盖非空单元格", "boolean", True), backup],
                          [("run", "开始更新"), ("login", "登录")]),
-        "transaction-info": ([workbook("workbook", "目标工作簿", "交易系统信息收集20260901.xlsx"),
+        "transaction-info": ([workbook("workbook", "目标工作簿"),
                               f("start_date", "日前开始日期（留空补缺并接续）", "date"), f("end_date", "日前结束日期", "date", day),
                               f("overwrite", "覆盖非空单元格", "boolean", True), backup], [("run", "开始更新")]),
         "power-benefit": ([workbook("guihu_workbook", "归湖工作簿", "功率预测调整收益统计-归湖.xlsx"), f("guihu_selected", "更新归湖", "boolean", False),
@@ -41,11 +41,11 @@ def desktop_catalog(paths):
                            f("start_date", "开始日期（海风覆盖必填）", "date"), f("end_date", "截止日期 D", "date", day),
                            f("overwrite", "覆盖非空单元格", "boolean", True), backup], [("run", "抓取并更新")]),
         "spot-price": ([f("start_date", "开始日期", "date", yesterday), f("end_date", "结束日期", "date", day),
-                        *[item for key, label, name in [
-                            ("guihu", "归湖", "2026年现货价格分析（2026.8.14更新）-归湖.xlsx"),
-                            ("tuolian", "鮀莲", "2026年现货价格分析（2026.8.14更新）-鮀莲.xlsx"),
-                            ("haifeng", "海风", "2026年现货价格分析-海风.xlsx")]
-                          for item in (workbook(key + "_workbook", label + "工作簿", name), f(key + "_selected", "更新" + label, "boolean", False))],
+                        *[item for key, label in [
+                            ("guihu", "归湖"),
+                            ("tuolian", "鮀莲"),
+                            ("haifeng", "海风")]
+                          for item in (workbook(key + "_workbook", label + "工作簿"), f(key + "_selected", "更新" + label, "boolean", False))],
                         f("overwrite", "覆盖非空单元格", "boolean", True), backup], [("run", "开始更新")]),
         "market-report": ([workbook("day_report", "D 日收益表"),
                            workbook("previous_report", "D-1 日收益表"), workbook("d2_report", "D-2 日收益表"),

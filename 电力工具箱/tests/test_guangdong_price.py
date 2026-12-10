@@ -410,10 +410,15 @@ class GuangdongWorkflowTests(unittest.TestCase):
                 workflows.validate(
                     paths, "guangdong-price", "predict", {**values, "forecast_days": 16}
                 )
-            with self.assertRaisesRegex(ValueError, "至少 1 个月"):
-                workflows.validate(
-                    paths, "guangdong-price", "predict", {**values, "training_months": 0.5}
-                )
+            for invalid_months in (0.5, 25):
+                with self.subTest(training_months=invalid_months):
+                    with self.assertRaisesRegex(ValueError, "1 至 24 个月"):
+                        workflows.validate(
+                            paths, "guangdong-price", "predict", {**values, "training_months": invalid_months}
+                        )
+            resolved = workflows.validate(paths, "guangdong-price", "predict", {**values, "training_months": 24})
+            ((command, _cwd),) = workflows.plan(paths, "guangdong-price", "predict", resolved)
+            self.assertEqual("24", command[command.index("--training-months") + 1])
 
 
 class ForecastMasterBootstrapTests(unittest.TestCase):

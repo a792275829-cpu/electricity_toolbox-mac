@@ -23,11 +23,17 @@ class WebUI:
         self.verifier = AccountVerifier(self.store)
         self.dialogs = FileDialogState(self.paths.file_dialog_settings)
 
+    def source_version(self):
+        config = self.paths.workspace / "desktop/src-tauri/tauri.conf.json"
+        try:
+            return json.loads(config.read_text(encoding="utf-8"))["version"]
+        except (OSError, ValueError, KeyError):
+            return ""
+
     def call(self, method, params):
         if method == "ui.bootstrap":
             catalog = self.service.call("catalog", {})
             overrides = {
-                "market-table": {"workbook": str(Path.home()/"Desktop/日常工作/现货统调市场出清、结算数据2026.xlsx")},
                 "report": {"online_workbook":"", "day_ahead_workbook":"", "daily_workbook":"", "template_report":""},
                 "summary-upload": {"mode":"summary", "input_dir":str(Path.home()/"Desktop/日常工作/复盘"/f"{(date.today()+timedelta(days=1)).month}-{(date.today()+timedelta(days=1)).day}")},
                 "guangdong-price": {"master_workbook":str(self.paths.guangdong_price_master_workbook),"prediction_output_dir":str(self.paths.guangdong_prediction_output_dir)},
@@ -58,7 +64,7 @@ class WebUI:
                 self.service.call("auto_match", {"tool_id": "group-upload"}),
             )
             directories = {"online-energy":self.service.call("online_energy.settings",{})["output_dir"],"wind-forecast":self.paths.wind_forecast_output_dir,"market-report":self.paths.market_report_output_dir,"report":data_path(self.paths.report_root/"输出")}
-            return dict(catalog=catalog, initial=initial, directories={key:str(value) for key,value in directories.items()}, version=os.environ.get("TOOLBOX_APP_VERSION","0.1.35"))
+            return dict(catalog=catalog, initial=initial, directories={key:str(value) for key,value in directories.items()}, version=os.environ.get("TOOLBOX_APP_VERSION") or self.source_version())
         if method == "ui.credentials.load":
             saved = self.store.load()
             return dict(username=saved.get("username",""),password=saved.get("password",""))

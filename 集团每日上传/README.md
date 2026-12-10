@@ -20,7 +20,7 @@
 ## 命令行
 
 ```bash
-.venv/bin/python 集团每日上传/upload_daily_report.py --cli "广东-能销数据-20261115.xlsx"
+.venv/bin/python 集团每日上传/upload_daily_report.py "广东-能销数据-20261115.xlsx"
 .venv/bin/python 集团每日上传/upload_daily_report.py --login
 ```
 
@@ -30,7 +30,6 @@
 | `--force` | 接口模式下即使当天已上传也重新导入 |
 | `--skip-report` | 只上传数据，不新建集团日报 |
 | `--smoke-report` | 只验证能否进入日报管理页面，不写入 |
-| `--cli` | 不打开图形界面 |
 
 ## 配置
 

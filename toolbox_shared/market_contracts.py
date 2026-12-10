@@ -6,8 +6,18 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from types import MappingProxyType
 
-MARKET_SHEET_NAME = "2026年市场情况"
-COST_SHEET_NAME = "2026年运行方式及成本"
+MARKET_SHEET_NAME = "{year}年市场情况"
+COST_SHEET_NAME = "{year}年运行方式及成本"
+
+
+def market_sheet_name(target: date) -> str:
+    return MARKET_SHEET_NAME.format(year=target.year)
+
+
+def cost_sheet_name(target: date) -> str:
+    return COST_SHEET_NAME.format(year=target.year)
+
+
 DAY_AHEAD_LOAD_START_COLUMN = "B"
 DAY_AHEAD_LOAD_END_COLUMN = "U"
 DAY_AHEAD_MARKET_START_COLUMN = "V"
@@ -122,6 +132,9 @@ class MarketSeriesContract:
     last_column: str
     fields: tuple = ()
     percent_fields: frozenset[str] = frozenset()
+
+    def sheet_name(self, target: date) -> str:
+        return self.sheet.format(year=target.year)
 
     def source_date(self, base_date: date) -> date:
         return base_date + timedelta(days=self.source_days)

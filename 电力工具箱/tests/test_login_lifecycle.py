@@ -4,7 +4,6 @@ import json
 import sys
 import tempfile
 import time
-import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace

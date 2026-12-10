@@ -671,14 +671,28 @@ function LogConsole({
   );
 }
 
+function parseManualMarket(value: unknown): Values {
+  if (typeof value !== "string" || !value) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function ToolboxApp({
   sample = false,
   dev = false,
+  backendDisconnected = false,
   hostError = "",
+  dismissHostError,
 }: {
   sample?: boolean;
   dev?: boolean;
+  backendDisconnected?: boolean;
   hostError?: string;
+  dismissHostError?: () => void;
 }) {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [current, setCurrent] = useState(() => {
@@ -730,9 +744,18 @@ export function ToolboxApp({
   const waiters = useRef(
     new Map<
       string,
-      { promise: Promise<Task>; resolve: (task: Task) => void }
+      { promise: Promise<Task>; resolve: (task: Task) => void; reject: (error: Error) => void }
     >(),
   );
+  const disconnectedRef = useRef(backendDisconnected);
+  disconnectedRef.current = backendDisconnected;
+  useEffect(() => {
+    if (!backendDisconnected) return;
+    for (const waiting of waiters.current.values()) {
+      waiting.reject(new Error("业务后台已退出，任务结果待核对。"));
+    }
+    waiters.current.clear();
+  }, [backendDisconnected]);
   const page = useRef<HTMLDivElement>(null);
   const flush = useRef<(required?: boolean) => Promise<boolean>>(
     async () => true,
@@ -873,6 +896,7 @@ export function ToolboxApp({
   const runningCount = tasks.filter((task) => !terminal(task)).length;
   const polling =
     !!boot &&
+    !backendDisconnected &&
     (runningCount > 0 ||
       Object.values(pending).some(Boolean) ||
       !!updatePanel?.downloading ||
@@ -886,7 +910,7 @@ export function ToolboxApp({
       try {
         await refresh();
       } catch (error) {
-        setError(`后台状态读取失败：${String(error)}`);
+        if (!disposed) setError(`后台状态读取失败：${String(error)}`);
       }
       if (!disposed)
         timer = setTimeout(() => {
@@ -903,13 +927,17 @@ export function ToolboxApp({
   function awaitTask(id: string): Promise<Task> {
     const task = tasksRef.current.find((item) => item.id === id);
     if (task && terminal(task)) return Promise.resolve(task);
+    if (disconnectedRef.current)
+      return Promise.reject(new Error("业务后台已退出，任务结果待核对。"));
     const waiting = waiters.current.get(id);
     if (waiting) return waiting.promise;
     let resolve!: (result: Task) => void;
-    const promise = new Promise<Task>((complete) => {
+    let reject!: (error: Error) => void;
+    const promise = new Promise<Task>((complete, fail) => {
       resolve = complete;
+      reject = fail;
     });
-    waiters.current.set(id, { promise, resolve });
+    waiters.current.set(id, { promise, resolve, reject });
     return promise;
   }
   async function execute(
@@ -1111,6 +1139,10 @@ export function ToolboxApp({
     if (changing.current) return;
     changing.current = true;
     try {
+      if (!(await invoke<boolean>("backend_connected"))) {
+        await invoke("webview_close", { cancel: false, restart });
+        return;
+      }
       if (manualClose.current && !(await manualClose.current())) return;
       if (!(await flush.current())) return;
       await wpsSave.current;
@@ -1141,6 +1173,14 @@ export function ToolboxApp({
         return;
       await invoke("webview_close", { cancel: !!active.length, restart });
     } catch (error) {
+      try {
+        if (!(await invoke<boolean>("backend_connected"))) {
+          await invoke("webview_close", { cancel: false, restart });
+          return;
+        }
+      } catch (closeError) {
+        error = closeError;
+      }
       await message(String(error), { title: "无法退出", kind: "error" });
     } finally {
       changing.current = false;
@@ -1492,12 +1532,17 @@ export function ToolboxApp({
         data-tool={current}
         id="tool-page"
       >
-        {(hostError ||
-          error ||
+        {hostError && (
+          <div className="error">
+            <p role="alert">{hostError}</p>
+            <Button run={dismissHostError}>关闭后台错误提示</Button>
+          </div>
+        )}
+        {((!backendDisconnected && error) ||
           (current === "section-analysis" && editorError)) && (
           <div className="error">
-            <p role="alert">{hostError || error || editorError}</p>
-            {error && (
+            <p role="alert">{(!backendDisconnected && error) || editorError}</p>
+            {!backendDisconnected && error && (
               <Button
                 run={() => {
                   void refresh().catch(() => {});
@@ -1789,7 +1834,7 @@ export function ToolboxApp({
       {manual && current === "market-report" && (
         <ManualMarket
           reportDate={values._report_date}
-          initial={values.manual_market ? JSON.parse(values.manual_market) : {}}
+          initial={parseManualMarket(values.manual_market)}
           onClose={() => setManual(false)}
           closeGuard={manualClose}
           onSave={(data) => {

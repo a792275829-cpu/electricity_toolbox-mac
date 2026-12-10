@@ -209,8 +209,8 @@ def plan(paths, tool_id, action, p):
         if action == "predict":
             # 首次安装不再内置总表：缺失时由预测流程按账号配置自动补齐。
             months = number(p["training_months"], "训练月数")
-            if not months.is_integer() or (months != 0 and months < 1):
-                raise ValueError("训练窗口填 0 自动选择，或填写至少 1 个月")
+            if not months.is_integer() or not 0 <= months <= 24:
+                raise ValueError("训练窗口填 0 自动选择，或填写 1 至 24 个月")
             days_value = p.get("forecast_days", 1)
             if days_value in (None, ""):
                 days_value = 1
@@ -317,7 +317,7 @@ def execute(paths, tool_id, action, p):
     elif tool_id == "guangdong-price":
         module = load_module("toolbox_guangdong_data_update", paths.guangdong_data_update)
         result = module.update_master_workbook(run_date=p["run_date"], master_workbook=Path(p["master_workbook"]))
-        return dict(outputs=[str(v) for v in result.values()], values={k: str(v) for k, v in result.items()})
+        return dict(outputs=[str(result["master"])], values={k: str(v) for k, v in result.items()})
     elif tool_id == "summary-upload":
         from .review_classification import prepare_review_folder, missing_review_stations
         source = Path(p["input_dir"]).expanduser()

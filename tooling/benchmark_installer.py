@@ -107,7 +107,7 @@ def worker(args):
     case = args.case
     before = args.worker == "before"
     if case == "imports":
-        import openpyxl, pandas, numpy, sklearn, scipy, tkinter, PIL, pdfplumber, pypdfium2, docx
+        import openpyxl, pandas, numpy, sklearn, scipy, PIL, pdfplumber, pypdfium2, docx
         metrics['operation_s'] = time.perf_counter() - start
         parity = [numpy.__version__, pandas.__version__, sklearn.__version__, scipy.__version__]
     elif case == "ui_start":

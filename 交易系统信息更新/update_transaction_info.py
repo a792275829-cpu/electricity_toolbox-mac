@@ -45,9 +45,6 @@ AUTH_LOCK_PATH = Path(str(AUTH_STATE_PATH) + ".lock")
 CONFIG_PATH = data_path(SCRIPT_DIR / "config.json")
 FALLBACK_CONFIG_PATH = data_path(WORKSPACE_DIR / "上网电量抓取" / "config.json")
 
-DEFAULT_WORKBOOK = (
-    Path.home() / "Desktop" / "日常工作" / "交易系统信息收集20260901.xlsx"
-)
 SHEET_NAME = "Sheet1"
 DEFAULT_PROVINCE_AREA_ID = "044"
 DATE_OFFSET_DAYS = 3
@@ -889,7 +886,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="抓取现货运行日报市场负荷信息并接续更新交易系统信息收集表"
     )
-    parser.add_argument("--workbook", type=Path, default=DEFAULT_WORKBOOK)
+    parser.add_argument("--workbook", type=Path)
     parser.add_argument("--start-date", help="日前开始日期；不填时优先补已有日期组空值，再从表尾接续")
     parser.add_argument(
         "--end-date",
@@ -907,6 +904,8 @@ def main() -> int:
         if args.login:
             interactive_login(config)
             return 0
+        if args.workbook is None:
+            parser.error("请通过 --workbook 指定目标工作簿")
         requested_start = validate_date(args.start_date) if args.start_date else None
         start_date = resolve_start_date(args.workbook, requested_start)
         end_date = validate_date(args.end_date)

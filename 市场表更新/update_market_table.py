@@ -56,8 +56,8 @@ from fetch_load_compare import select_load_type  # noqa: E402
 
 
 from toolbox_shared.market_contracts import (
-    MARKET_SHEET_NAME,
-    COST_SHEET_NAME,
+    market_sheet_name,
+    cost_sheet_name,
     DAY_AHEAD_LOAD_START_COLUMN,
     DAY_AHEAD_LOAD_END_COLUMN,
     DAY_AHEAD_MARKET_START_COLUMN,
@@ -306,8 +306,9 @@ def ensure_workbook_accessible(workbook_path: Path | str) -> None:
 def find_date_row_in_workbook(
     workbook_path: Path,
     target: date,
-    sheet_name: str = MARKET_SHEET_NAME,
+    sheet_name: str | None = None,
 ) -> int:
+    sheet_name = sheet_name or market_sheet_name(target)
     session = active_session_for(workbook_path)
     if session is not None:
         workbook = session.get_workbook()
@@ -1069,11 +1070,12 @@ def write_market_row_values(
         raise ValueError(f"需要写入 {expected_count} 个{label}数值，实际收到 {len(values)} 个")
 
     path = Path(workbook_path).expanduser()
+    sheet_name = market_sheet_name(run_date)
     row = find_date_row_in_workbook(path, run_date)
     workbook = workbook_for_write(path)
-    if MARKET_SHEET_NAME not in workbook.sheetnames:
-        raise RuntimeError(f"Excel 中未找到工作表：{MARKET_SHEET_NAME}")
-    sheet = workbook[MARKET_SHEET_NAME]
+    if sheet_name not in workbook.sheetnames:
+        raise RuntimeError(f"Excel 中未找到工作表：{sheet_name}")
+    sheet = workbook[sheet_name]
     style_row = find_style_source_row(sheet, run_date, row)
     start_column_index = openpyxl.utils.column_index_from_string(start_column)
 
@@ -1114,11 +1116,12 @@ def write_unit_cost_price_values(
         raise ValueError(f"需要写入 11 个单位变动成本对应电价，实际收到 {len(values)} 个")
 
     path = Path(workbook_path).expanduser()
-    row = find_date_row_in_workbook(path, run_date, COST_SHEET_NAME)
+    sheet_name = cost_sheet_name(run_date)
+    row = find_date_row_in_workbook(path, run_date, sheet_name)
     workbook = workbook_for_write(path)
-    if COST_SHEET_NAME not in workbook.sheetnames:
-        raise RuntimeError(f"Excel 中未找到工作表：{COST_SHEET_NAME}")
-    sheet = workbook[COST_SHEET_NAME]
+    if sheet_name not in workbook.sheetnames:
+        raise RuntimeError(f"Excel 中未找到工作表：{sheet_name}")
+    sheet = workbook[sheet_name]
     style_row = find_style_source_row(sheet, run_date, row)
     start_column = openpyxl.utils.column_index_from_string(UNIT_COST_START_COLUMN)
 
@@ -1159,11 +1162,12 @@ def write_market_board_online_unit_values(
         raise ValueError(f"需要写入 2 个在线机组数与检修容量数值，实际收到 {len(values)} 个")
 
     path = Path(workbook_path).expanduser()
-    row = find_date_row_in_workbook(path, run_date, COST_SHEET_NAME)
+    sheet_name = cost_sheet_name(run_date)
+    row = find_date_row_in_workbook(path, run_date, sheet_name)
     workbook = workbook_for_write(path)
-    if COST_SHEET_NAME not in workbook.sheetnames:
-        raise RuntimeError(f"Excel 中未找到工作表：{COST_SHEET_NAME}")
-    sheet = workbook[COST_SHEET_NAME]
+    if sheet_name not in workbook.sheetnames:
+        raise RuntimeError(f"Excel 中未找到工作表：{sheet_name}")
+    sheet = workbook[sheet_name]
     style_row = find_style_source_row(sheet, run_date, row)
 
     written_count = 0
@@ -1205,11 +1209,12 @@ def write_spot_clearing_unit_count_values(
         raise ValueError(f"需要写入 2 个燃煤和燃气开机台数，实际收到 {len(values)} 个")
 
     path = Path(workbook_path).expanduser()
-    row = find_date_row_in_workbook(path, run_date, COST_SHEET_NAME)
+    sheet_name = cost_sheet_name(run_date)
+    row = find_date_row_in_workbook(path, run_date, sheet_name)
     workbook = workbook_for_write(path)
-    if COST_SHEET_NAME not in workbook.sheetnames:
-        raise RuntimeError(f"Excel 中未找到工作表：{COST_SHEET_NAME}")
-    sheet = workbook[COST_SHEET_NAME]
+    if sheet_name not in workbook.sheetnames:
+        raise RuntimeError(f"Excel 中未找到工作表：{sheet_name}")
+    sheet = workbook[sheet_name]
     style_row = find_style_source_row(sheet, run_date, row)
     start_column = openpyxl.utils.column_index_from_string(
         SPOT_CLEARING_UNIT_COUNT_START_COLUMN
@@ -1251,20 +1256,21 @@ def copy_previous_day_unit_operation_mode(
 ) -> dict[str, Any]:
     path = Path(workbook_path).expanduser()
     source_date = run_date - timedelta(days=1)
-    target_row = find_date_row_in_workbook(path, run_date, COST_SHEET_NAME)
-    source_row = find_date_row_in_workbook(path, source_date, COST_SHEET_NAME)
-
+    sheet_name = cost_sheet_name(run_date)
+    source_sheet_name = cost_sheet_name(source_date)
+    target_row = find_date_row_in_workbook(path, run_date, sheet_name)
     workbook = workbook_for_write(path)
-    if COST_SHEET_NAME not in workbook.sheetnames:
-        raise RuntimeError(f"Excel 中未找到工作表：{COST_SHEET_NAME}")
-    sheet = workbook[COST_SHEET_NAME]
+    sheet = workbook[sheet_name]
+    # Older January sheets can include the last day of December as a carryover row.
+    source_sheet = workbook[source_sheet_name] if source_sheet_name in workbook.sheetnames else sheet
+    source_row = find_date_row(source_sheet, source_date)
     start_column = openpyxl.utils.column_index_from_string(OPERATION_MODE_START_COLUMN)
     end_column = openpyxl.utils.column_index_from_string(OPERATION_MODE_END_COLUMN)
 
     written_count = 0
     skipped_count = 0
     for column in range(start_column, end_column + 1):
-        source = sheet.cell(row=source_row, column=column)
+        source = source_sheet.cell(row=source_row, column=column)
         target = sheet.cell(row=target_row, column=column)
         if cell_holds_formula(target) or (cell_is_non_empty(target) and not overwrite):
             skipped_count += 1

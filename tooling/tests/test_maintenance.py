@@ -30,7 +30,7 @@ class MaintenanceTests(unittest.TestCase):
         from toolbox_shared.market_contracts import MARKET_SERIES
         from openpyxl.utils import column_index_from_string
         snapshot = json.loads((ROOT / "tooling/fixtures/market_contract.json").read_text())
-        actual = {k: dict(source_days=v.source_days, sheet=v.sheet,
+        actual = {k: dict(source_days=v.source_days, sheet=v.sheet_name(date(2026, 1, 1)),
                          columns=[v.first_column, v.last_column],
                          fields=json.loads(json.dumps(v.fields)),
                          percent_fields=sorted(v.percent_fields)) for k, v in MARKET_SERIES.items()}
@@ -38,6 +38,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(MARKET_SERIES['actual_load'].source_date(date(2024, 3, 2)), date(2024, 2, 29))
         self.assertEqual(MARKET_SERIES['generation_settlement'].source_date(date(2026, 1, 3)), date(2025, 12, 28))
         for item in MARKET_SERIES.values():
+            self.assertEqual(item.sheet_name(date(2027, 1, 1)), '2027年市场情况')
             if item.fields:
                 self.assertEqual(len(item.fields), column_index_from_string(item.last_column)
                                  - column_index_from_string(item.first_column) + 1)

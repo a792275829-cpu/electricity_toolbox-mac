@@ -1,3 +1,4 @@
+import ast
 import ctypes
 import errno
 import importlib
@@ -10,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -19,6 +19,26 @@ sys.path[:0] = [str(ROOT), str(ROOT/'电力工具箱')]
 
 
 class MaintenanceNextTests(unittest.TestCase):
+    def test_tracked_python_does_not_import_tkinter(self):
+        names = subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=ROOT,
+        ).decode().split("\0")
+        violations = []
+        for name in names:
+            path = ROOT / name
+            if path.suffix not in {".py", ".pyw"} or not path.is_file():
+                continue
+            for node in ast.walk(ast.parse(path.read_bytes(), filename=name)):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    modules = [node.module or ""]
+                else:
+                    continue
+                if any(module.split(".")[0] in {"tkinter", "_tkinter"} for module in modules):
+                    violations.append(f"{name}:{node.lineno}")
+        self.assertEqual(violations, [])
+
     def test_all_page_ids_and_bound_fields_match_service_contract(self):
         from toolbox.catalog import default_catalog
         from toolbox.page_contracts import PAGE_BINDINGS
@@ -30,23 +50,6 @@ class MaintenanceNextTests(unittest.TestCase):
             if item.tool_id in PAGE_BINDINGS:
                 fields = {f['key'] for f in forms[item.tool_id]['fields']}
                 self.assertLessEqual(set(PAGE_BINDINGS[item.tool_id].fields), fields)
-
-    def test_explicit_action_survives_renaming_page_and_status(self):
-        from toolbox.ui_tasks import RemoteTaskRegistry
-        registry = RemoteTaskRegistry(None)
-        page = type('CompletelyRenamed', (), dict(tool_id='summary-upload'))()
-        page.input_dir = SimpleNamespace(get=lambda: '/fixture')
-        page.output_file = SimpleNamespace(get=lambda: '/fixture/output.xlsx')
-        page.mode = SimpleNamespace(get=lambda: 'summary')
-        page.append_log = Mock()
-        with patch.object(registry, 'execute_remote', return_value={}) as execute:
-            registry.prepare_page_worker(page, '任意展示文案', action='preview')(None)
-            self.assertEqual(execute.call_args.args[:2], ('summary-upload','preview'))
-            self.assertNotIn('output_file', execute.call_args.args[2])
-        page.tool_id = 'online-energy'
-        with patch.object(registry, 'execute_remote', return_value={}) as execute:
-            registry.prepare_page_worker(page, '不是登录文案', action='login')(None)
-            self.assertEqual(execute.call_args.args[:3], ('online-energy','login',{}))
 
     def test_runtime_retains_shared_wps_service_class_and_lock_identity(self):
         service = importlib.import_module('toolbox_shared.wps_service')
@@ -113,11 +116,8 @@ class MaintenanceNextTests(unittest.TestCase):
                 atomic.publish_new_file(source, target)
             self.assertEqual(target.read_bytes(), b'new')
 
-    def test_error_metadata_survives_actual_worker_and_remote_registry(self):
+    def test_error_metadata_survives_actual_worker_and_service_snapshot(self):
         from toolbox.service import ToolboxService
-        from toolbox.ui_tasks import RemoteTaskRegistry
-        from toolbox.tasks import CancellationToken
-        from toolbox.tasks.errors import RemoteTaskError
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp)/'invalid.xlsx'
             source.write_text('not a workbook')
@@ -134,11 +134,6 @@ class MaintenanceNextTests(unittest.TestCase):
                 self.assertEqual((detail['tool_id'],detail['action'],detail['stage']), ('trade-analysis','run','execute'))
                 self.assertEqual(detail['exit_code'], 1)
                 self.assertIn('Traceback', result['error'])
-                client = SimpleNamespace(call=lambda method, values=None:
-                    task if method=='start' else dict(cursor=0,events=[],pending=0) if method=='events' else [result])
-                with self.assertRaises(RemoteTaskError) as raised:
-                    RemoteTaskRegistry(client).execute_remote('trade-analysis','run',{},CancellationToken(),lambda _: None)
-                self.assertEqual(raised.exception.error_detail, detail)
             finally:
                 service.registry.shutdown(timeout=5)
 

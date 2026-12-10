@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -14,6 +15,11 @@ from toolbox.service import ToolboxService
 from toolbox.tasks import TaskEvent, TaskEventKind
 from toolbox_shared.redaction import redact
 from github_update import GitHubUpdater
+
+
+READ_ONLY_IO = frozenset({
+    "ui.local.sheets", "ui.diagnostics", "ui.group.inspect", "ui.daily.date",
+})
 
 
 class DesktopService(ToolboxService):
@@ -33,7 +39,8 @@ class DesktopService(ToolboxService):
             return super().call('prepare_update', {})
         if method == "updates.abort":
             self.updater.abort_update()
-            self.install_task = None
+            with self._lock:
+                self.install_task = None
             return super().call('abort_update', {})
         if method == "updates.commit_install":
             if not self.maintenance:
@@ -56,24 +63,33 @@ class DesktopService(ToolboxService):
                     cancellable=False)
                 return self.install_task
         if method in {"check_updates", "updates.check"}:
-            if self.update_checking:
-                return True
-            self.update_checking = True
-            self.update_error = None
+            with self._lock:
+                if self.update_checking:
+                    return True
+                self.update_checking = True
+                self.update_error = None
+
             def check():
                 try:
-                    self.release = self.updater.check()
-                    self.emit(dict(event=dict(kind="update-available", release=asdict(self.release) if self.release else None)))
+                    release = self.updater.check()
+                    event = dict(kind="update-available", release=asdict(release) if release else None)
+                    error = None
                 except Exception as exc:
-                    self.update_error = redact(str(exc))
-                    self.emit(dict(event=dict(kind="update-error", message=redact(str(exc)))))
-                finally:
+                    release = None
+                    error = redact(str(exc))
+                    event = dict(kind="update-error", message=error)
+                with self._lock:
+                    self.release = release
+                    self.update_error = error
                     self.update_checking = False
+                    self.emit(dict(event=event))
+
             threading.Thread(target=check, daemon=True).start()
             return True
         if method == "updates.status":
-            return dict(checking=self.update_checking, error=self.update_error,
-                        release=asdict(self.release) if self.release else None)
+            with self._lock:
+                return dict(checking=self.update_checking, error=self.update_error,
+                            release=asdict(self.release) if self.release else None)
         if method == "updates.download":
             with self._lock:
                 if self.closed.is_set():
@@ -107,20 +123,41 @@ def serve(workspace):
             output.flush()
     service = DesktopService(workspace, send)
     send(dict(event=dict(kind="service-ready", protocol=3)))
-    # Requests are serialized; long business operations run in the task engine.
-    for line in sys.stdin:
-        request = None
+    def reply(request):
         try:
-            request = json.loads(line)
-            if not isinstance(request, dict) or not isinstance(request.get("method"), str):
-                raise ValueError("请求格式无效")
             result = service.call(request["method"], request.get("params", {}))
             send(dict(id=request.get("id"), result=result))
         except Exception as exc:
-            send(dict(id=request.get("id") if isinstance(request, dict) else None, error=redact(str(exc))))
-        service.collect_events()
-        if service.closed.is_set():
-            break
+            send(dict(id=request.get("id"), error=redact(str(exc))))
+
+    # Only read-only UI work leaves the transport thread. Mutations and
+    # lifecycle commands retain their serialized ordering.
+    slots = threading.BoundedSemaphore(16)
+
+    def reply_in_worker(request):
+        try:
+            reply(request)
+        finally:
+            slots.release()
+
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="toolbox-ui") as workers:
+        for line in sys.stdin:
+            request = None
+            try:
+                request = json.loads(line)
+                if not isinstance(request, dict) or not isinstance(request.get("method"), str):
+                    raise ValueError("请求格式无效")
+                if request["method"] in READ_ONLY_IO:
+                    if not slots.acquire(blocking=False):
+                        raise ValueError("正在读取多个文件，请稍后重试")
+                    workers.submit(reply_in_worker, request)
+                else:
+                    reply(request)
+            except Exception as exc:
+                send(dict(id=request.get("id") if isinstance(request, dict) else None, error=redact(str(exc))))
+            service.collect_events()
+            if service.closed.is_set():
+                break
     # Parent disconnect never causes a write to be killed halfway through.
     while service.registry.has_running_tasks():
         service.registry.shutdown(timeout=0.2)

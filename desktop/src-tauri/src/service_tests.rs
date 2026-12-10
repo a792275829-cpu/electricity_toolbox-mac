@@ -32,7 +32,7 @@ fn backend_reports_a_dead_worker_without_writing_to_its_pipe() {
     let input = child.stdin.take().unwrap();
     child.wait().unwrap();
     let backend = Backend { input: Arc::new(Mutex::new(input)), child: Mutex::new(child),
-        pending: Arc::new(Mutex::new(HashMap::new())), next_id: AtomicU64::new(1) };
+        pending: Arc::new(Mutex::new(HashMap::new())), next_id: AtomicU64::new(1), disconnected: Arc::new(AtomicBool::new(false)) };
     assert_eq!(backend.request("start", json!({})).unwrap_err(), "Python 任务服务已退出");
     assert!(backend.pending.lock().unwrap().is_empty());
 }
@@ -90,7 +90,7 @@ fn run_delta_update_rpc(production: bool) {
         responses.lock().unwrap().clear();
     });
     let backend = Backend { input: Arc::new(Mutex::new(input)), child: Mutex::new(child),
-        pending, next_id: AtomicU64::new(1) };
+        pending, next_id: AtomicU64::new(1), disconnected: Arc::new(AtomicBool::new(false)) };
     let started = std::time::Instant::now();
     let mut polls = 0;
     let mut progress = Vec::new();

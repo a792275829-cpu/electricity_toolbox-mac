@@ -470,7 +470,7 @@ async function switchTenant(page, config, target) {
     break;
   }
 
-  const debugDir = path.join(rootDir, 'logs', 'debug');
+  const debugDir = path.join(dataDir, 'logs', 'debug');
   await fs.mkdir(debugDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const screenshotPath = path.join(debugDir, `${target.key}-${stamp}.png`);
@@ -504,7 +504,7 @@ async function uploadFile(page, filePath, current, total) {
     await page.locator('input[name="files"][type="file"], input[type="file"]').first().setInputFiles(filePath);
     const response = await responsePromise;
     const body = await response.json();
-    if (response.status() >= 400 || body.retCode !== 'T200') {
+    if (response.status() >= 400) {
       throw new Error(`上传失败 HTTP ${response.status()}`);
     }
     const result = parseImportResponse(body);

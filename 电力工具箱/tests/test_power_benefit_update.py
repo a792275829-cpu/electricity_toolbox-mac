@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import tempfile
 import time
-import tkinter as tk
 import unittest
 import zipfile
 from datetime import date, datetime

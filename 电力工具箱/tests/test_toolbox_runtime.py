@@ -7,7 +7,6 @@ import sys
 import tempfile
 import threading
 import time
-import tkinter as tk
 import unittest
 import runpy
 import os
@@ -78,8 +77,8 @@ class RuntimeTests(unittest.TestCase):
                 / "upload-private-data.mjs",
             )
             self.assertEqual(
-                paths.wps_writer,
-                workspace.resolve() / "wps自动" / "wps_excel_to_kdocs_gui.py",
+                paths.wps_writer_dir,
+                workspace.resolve() / "wps自动",
             )
             self.assertEqual(
                 paths.market_table_update,

@@ -1,13 +1,11 @@
 from __future__ import annotations
 import importlib
 
-import gc
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import tkinter as tk
 import unittest
 import runpy
 import os
@@ -18,37 +16,46 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-def destroy_tk(root: tk.Misc) -> None:
-    try:
-        root.update_idletasks()
-    except tk.TclError:
-        pass
-    root.destroy()
-
-
 class MarketTableFlowTests(unittest.TestCase):
     """Market table update: date offsets, field order and cell writes."""
     def setUp(self) -> None:
-        try:
-            self.root = tk.Tk()
-            self.root.withdraw()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk unavailable: {exc}")
         from toolbox.runtime import TaskRegistry, ToolPaths
 
         self.paths = ToolPaths(Path(__file__).resolve().parents[2])
         self.registry = TaskRegistry()
 
-    def tearDown(self) -> None:
-        if hasattr(self, "root"):
-            # Finish asynchronous page imports before destroying their Tk owner.
-            for child in self.root.winfo_children():
-                loader = getattr(child, "_writer_loader", None)
-                if loader is not None and loader.ident is not None:
-                    loader.join(5)
-                    self.assertFalse(loader.is_alive(), "WPS page import did not finish")
-            destroy_tk(self.root)
-            gc.collect()  # Tk variables must be finalized on the main thread.
+    def test_new_year_writes_market_and_cost_sheets_by_target_date(self):
+        from openpyxl import Workbook, load_workbook
+        from toolbox.runtime import load_module
+
+        module = load_module("market_table_new_year_test", self.paths.market_table_update)
+        new_year = date(2027, 1, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "market.xlsx"
+            book = Workbook()
+            book.remove(book.active)
+            for day in (date(2026, 12, 31), new_year):
+                for name in (module.market_sheet_name(day), module.cost_sheet_name(day)):
+                    sheet = book.create_sheet(name)
+                    sheet.append(["日期"])
+                    sheet.append([day])
+            book["2026年运行方式及成本"]["B2"] = "运行"
+            book.save(path)
+            book.close()
+
+            module.write_day_ahead_load_values(path, new_year, list(range(20)))
+            module.write_day_ahead_market_values(path, date(2026, 12, 31), list(range(12)))
+            module.copy_previous_day_unit_operation_mode(path, new_year)
+
+            book = load_workbook(path, data_only=True)
+            try:
+                self.assertEqual(book["2027年市场情况"]["U2"].value, 19)
+                self.assertIsNone(book["2026年市场情况"]["U2"].value)
+                self.assertEqual(book["2026年市场情况"]["AG2"].value, 11)
+                self.assertIsNone(book["2027年市场情况"]["AG2"].value)
+                self.assertEqual(book["2027年运行方式及成本"]["B2"].value, "运行")
+            finally:
+                book.close()
 
     def test_market_table_update_writes_actual_load_values_by_date(self) -> None:
         from openpyxl import Workbook, load_workbook

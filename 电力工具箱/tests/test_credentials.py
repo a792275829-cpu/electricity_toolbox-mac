@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import tkinter as tk
 from types import SimpleNamespace
 import unittest
 from unittest import mock

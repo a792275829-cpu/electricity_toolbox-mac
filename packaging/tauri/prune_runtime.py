@@ -16,9 +16,6 @@ TEST_PACKAGES = ("pandas", "scipy", "sklearn", "openpyxl", "PIL", "docx",
 # The bundled interpreter only runs application code; installing packages is a
 # build-machine job, so pip/setuptools and their shims stay out of the payload.
 BUILD_TOOLING = ("pip", "setuptools", "_distutils_hack", "pkg_resources")
-# _tkinter links Tcl/Tk 8.6 only; the 9.0 tree belongs to Tk 9 interpreters.
-UNUSED_TCL = ("lib/tcl9.0", "lib/tk9.0", "lib/libtcl9.0.dylib",
-              "lib/libtcl9tk9.0.dylib")
 # Playwright's Python wheel already ships a Node build for its own driver, and
 # the JavaScript uploader runs on that same interpreter.
 DRIVER_NODE = Path("playwright/driver/node")
@@ -94,9 +91,7 @@ def prune(runtime: Path) -> dict:
         raise ValueError("待裁剪目录缺少 Node 运行环境")
     if missing_browsers(runtime):
         raise ValueError("缺少锁定版本的 Chromium 或 headless shell，禁止交付不完整运行环境")
-    # prepare_tk rebuilds _tkinter when the staging runtime is reused.
-    # Keep Python headers (about 1 MiB) so a second build remains possible.
-    candidates = [runtime / "node/include", python / "lib/pkgconfig",
+    candidates = [runtime / "node/include", python / "include", python / "lib/pkgconfig",
                   python / "lib/python3.11/ensurepip"]
     if bundled_node is not None:
         # Playwright's driver Node replaces the separately staged tree.
@@ -109,7 +104,10 @@ def prune(runtime: Path) -> dict:
     candidates.extend(site / package for package in BUILD_TOOLING)
     # The distutils shim's .pth breaks interpreter startup once setuptools is gone.
     candidates.append(site / "distutils-precedence.pth")
-    candidates.extend(python / relative for relative in UNUSED_TCL)
+    for pattern in ("tcl*", "tk*", "itcl[0-9]*", "thread[0-9]*", "libtcl*.dylib", "libtk*.dylib",
+                    "python3.11/lib-dynload/_tkinter*.so", "python3.11/tkinter",
+                    "python3.11/idlelib", "python3.11/turtle.py", "python3.11/turtledemo"):
+        candidates.extend((python / "lib").glob(pattern))
     candidates.extend(runtime.rglob("__pycache__"))
     # Remove parents before children; repeated runs must be harmless.
     removed = []

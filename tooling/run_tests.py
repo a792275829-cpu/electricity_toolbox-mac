@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One module per process: Tk, dynamic imports and cwd never leak across tests."""
+"""One module per process to isolate dynamic imports and working directories."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import subprocess
 import sys
 import time
@@ -109,6 +110,20 @@ def run(suites, *, timeout=180, native=False, report=None, pattern="test_*.py"):
                   f"({result['tests']} tests, {result['seconds']}s)", flush=True)
             if code:
                 print(output, flush=True)
+    if native:
+        started = time.monotonic()
+        cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
+        process = subprocess.run(
+            [cargo, "test", "--manifest-path", str(ROOT / "native/price-xlsx/Cargo.toml"), "--locked"],
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        count = sum(map(int, re.findall(r"^running (\d+) tests?$", process.stdout, re.MULTILINE)))
+        results.append(dict(suite="native", module="price-xlsx", returncode=process.returncode or int(count == 0),
+                            tests=count, seconds=round(time.monotonic() - started, 3), output=process.stdout))
+        save_report(report, results)
+        print(f"{'PASS' if not results[-1]['returncode'] else 'FAIL'} native/price-xlsx ({count} tests)", flush=True)
+        if results[-1]["returncode"]:
+            print(process.stdout, flush=True)
     print(f"{sum(r['tests'] for r in results)} tests in {len(results)} modules; "
           f"{sum(r['returncode'] != 0 for r in results)} failed modules", flush=True)
     return int(any(r["returncode"] for r in results))

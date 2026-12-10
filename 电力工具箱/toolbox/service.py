@@ -162,9 +162,12 @@ class ToolboxService:
         if not isinstance(params, dict):
             raise ValueError("请求参数必须是对象")
         if method.startswith("ui."):
-            if not hasattr(self, "_web_ui"):
-                from .web_ui import WebUI
-                self._web_ui = WebUI(self)
+            with self._lock:
+                if self.closed.is_set():
+                    raise ValueError("工具箱正在退出")
+                if not hasattr(self, "_web_ui"):
+                    from .web_ui import WebUI
+                    self._web_ui = WebUI(self)
             return self._web_ui.call(method, params)
         if method == "ping":
             return dict(protocol=PROTOCOL_VERSION, ui="headless", workspace=str(self.paths.workspace), pid=os.getpid())

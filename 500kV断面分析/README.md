@@ -32,7 +32,7 @@
   --output-root ~/Downloads --threshold 80 /path/to/日前节点电价查询.xlsx
 ```
 
-可以一次传入多个 Excel，每份输入生成一个网页。也可双击 `500kV断面分析/500kV 断面分析.command` 使用独立窗口。
+可以一次传入多个 Excel，每份输入生成一个网页。
 
 ## 线路检修
 

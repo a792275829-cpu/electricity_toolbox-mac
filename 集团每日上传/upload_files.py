@@ -74,28 +74,6 @@ def classify_file(path: Path) -> str:
     raise ValueError(f"文件名同时匹配多个上传类型：{path.name}")
 
 
-def choose_files_interactively() -> list[Path]:
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-    except Exception as exc:
-        raise RuntimeError("无法打开文件选择窗口，请改用命令行传入能销文件路径。") from exc
-
-    root = tk.Tk()
-    root.withdraw()
-    root.attributes("-topmost", True)
-    selected = filedialog.askopenfilename(
-        title="请选择能销数据 Excel（省内数据自动生成）",
-        initialdir=str(SCRIPT_DIR),
-        filetypes=[
-            ("Excel 文件", "*.xlsx *.xls"),
-            ("所有文件", "*.*"),
-        ],
-    )
-    root.destroy()
-    return [Path(selected)] if selected else []
-
-
 def probe_standard_province_templates(folder: Path, target_date: str, *, days: int = 45) -> list[Path]:
     center = datetime.strptime(target_date, "%Y-%m-%d").date()
     candidates: list[Path] = []

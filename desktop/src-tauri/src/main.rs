@@ -34,6 +34,7 @@ struct Backend {
     child: Mutex<Child>,
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>,
     next_id: AtomicU64,
+    disconnected: Arc<AtomicBool>,
 }
 
 impl Backend {
@@ -170,6 +171,8 @@ impl Backend {
         let pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let responses = Arc::clone(&pending);
+        let disconnected = Arc::new(AtomicBool::new(false));
+        let stream_closed = Arc::clone(&disconnected);
         let handle = app.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -183,7 +186,11 @@ impl Backend {
                     }
                 }
             }
-            responses.lock().unwrap().clear();
+            {
+                let mut responses = responses.lock().unwrap();
+                stream_closed.store(true, Ordering::Release);
+                responses.clear();
+            }
             if !handle
                 .try_state::<State>()
                 .map(|s| s.closed.load(Ordering::Acquire))
@@ -196,37 +203,40 @@ impl Backend {
                 show_main_window(&handle);
             }
         });
-        let handle = app.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(errors).lines().map_while(Result::ok) {
-                let _ = handle.emit("backend-error", line);
-            }
+            // stderr also carries library warnings and business diagnostics.
+            let _ = std::io::copy(&mut BufReader::new(errors), &mut std::io::sink());
         });
         Ok(Arc::new(Self {
             input,
             child: Mutex::new(child),
             pending,
             next_id: AtomicU64::new(1),
+            disconnected,
         }))
     }
 
+    fn is_disconnected(&self) -> bool {
+        self.disconnected.load(Ordering::Acquire)
+            || self.child.lock().unwrap().try_wait().ok().flatten().is_some()
+    }
+
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
-        if self
-            .child
-            .lock()
-            .unwrap()
-            .try_wait()
-            .map_err(|e| e.to_string())?
-            .is_some()
-        {
-            return Err("Python 任务服务已退出".into());
-        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
-        self.pending.lock().unwrap().insert(id, tx);
+        {
+            let mut pending = self.pending.lock().unwrap();
+            if self.is_disconnected() {
+                return Err("Python 任务服务已退出".into());
+            }
+            pending.insert(id, tx);
+        }
         let payload = json!({"id":id,"method":method,"params":params}).to_string() + "\n";
         if let Err(error) = self.input.lock().unwrap().write_all(payload.as_bytes()) {
             self.pending.lock().unwrap().remove(&id);
+            if error.kind() == std::io::ErrorKind::BrokenPipe {
+                self.disconnected.store(true, Ordering::Release);
+            }
             return Err(error.to_string());
         }
         let timeout = Duration::from_secs(30);
@@ -272,15 +282,7 @@ fn shutdown_and_exit(app: &tauri::AppHandle) {
                 if backend.request("shutdown", json!({"cancel": true})).is_ok() {
                     break;
                 }
-                if backend
-                    .child
-                    .lock()
-                    .unwrap()
-                    .try_wait()
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
+                if backend.is_disconnected() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(250));
@@ -318,6 +320,11 @@ fn webview_pilot_config() -> Value {
 }
 
 #[tauri::command]
+fn backend_connected(state: tauri::State<'_, State>) -> bool {
+    state.backend.as_ref().is_ok_and(|backend| !backend.is_disconnected())
+}
+
+#[tauri::command]
 async fn webview_close(
     app: tauri::AppHandle,
     cancel: bool,
@@ -325,7 +332,13 @@ async fn webview_close(
 ) -> Result<(), String> {
     if let Ok(backend) = app.state::<State>().backend.clone() {
         tauri::async_runtime::spawn_blocking(move || {
-            backend.request("shutdown", json!({"cancel": cancel}))
+            if backend.is_disconnected() {
+                return Ok(());
+            }
+            match backend.request("shutdown", json!({"cancel": cancel})) {
+                Err(error) if !backend.is_disconnected() => Err(error),
+                _ => Ok(()),
+            }
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -453,6 +466,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             backend_call,
+            backend_connected,
             open_path,
             webview_pilot_config,
             webview_close

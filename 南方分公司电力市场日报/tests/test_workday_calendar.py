@@ -39,9 +39,15 @@ class WorkdayTests(unittest.TestCase):
         self.assertFalse(is_workday(date(2026, 10, 17)))
 
     def test_unconfigured_year_falls_back_to_weekday(self):
-        self.assertTrue(is_workday(date(2027, 3, 1)))
-        self.assertFalse(is_workday(date(2027, 3, 6)))
-        self.assertEqual(format_date_status(date(2027, 3, 1)).split("，")[-1], "日历待更新")
+        self.assertTrue(is_workday(date(2028, 1, 3)))
+        self.assertFalse(is_workday(date(2028, 1, 8)))
+        self.assertEqual(format_date_status(date(2028, 1, 1)).split("，")[-1], "日历待更新")
+
+
+    def test_2027_new_year_and_spring_festival_adjustment(self):
+        self.assertEqual(format_date_status(date(2027, 1, 1)), "1月1日，周五，节假日")
+        self.assertTrue(is_workday(date(2027, 1, 31)))
+        self.assertEqual(format_date_status(date(2027, 1, 31)), "1月31日，周日，调休工作日（补班）")
 
 
 class DateStatusTextTests(unittest.TestCase):

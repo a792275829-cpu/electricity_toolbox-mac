@@ -6,16 +6,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from toolbox.runtime import load_module
-
-
-def load_writer():
-    return load_module(
-        "wps_api_recovery_test",
-        Path(__file__).resolve().parents[2] / "wps自动" / "wps_excel_to_kdocs_gui.py",
-    )
-
-
 class WpsOperationRecoveryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.module = importlib.import_module('toolbox_shared.wps_service')

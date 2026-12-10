@@ -170,7 +170,7 @@ class ReviewDataGuardsTests(unittest.TestCase):
                     generate.assert_not_called()
             self.assertEqual(sentinel.read_text(), "previous report")
 
-    def test_service_validation_and_standalone_gui_share_collision_guard(self):
+    def test_service_validation_and_cli_share_collision_guard(self):
         from toolbox import workflows
         module = load_module("review_fix_trade", ROOT / "电力工具脚本/电力交易分析工具/generate_electricity_report.py")
         with tempfile.TemporaryDirectory() as folder:
@@ -182,8 +182,8 @@ class ReviewDataGuardsTests(unittest.TestCase):
             with patch.object(workflows, "load_module", return_value=module), patch.object(module, "generate_report") as generate:
                 with self.assertRaisesRegex(ValueError, "文件名冲突"):
                     workflows.validate(ToolPaths(ROOT), "trade-analysis", "run", dict(files=[str(p) for p in files], output_dir=str(root / "out")))
-                app = SimpleNamespace(files=files, output_dir=SimpleNamespace(get=lambda: str(root / "out")),
-                                      root=SimpleNamespace(after=Mock()), append_log=Mock(), _finish_batch=Mock())
-                module.ReportApp._run_batch_worker(app)
+                args = SimpleNamespace(xlsx=[str(p) for p in files], output_dir=str(root / "out"))
+                with patch.object(module, "parse_args", return_value=args):
+                    with self.assertRaisesRegex(ValueError, "文件名冲突"):
+                        module.main()
                 generate.assert_not_called()
-                self.assertEqual(app.root.after.call_count, 2)

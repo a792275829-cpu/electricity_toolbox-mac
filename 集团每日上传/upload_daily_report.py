@@ -82,7 +82,6 @@ from page_navigation import (
 )
 import page_navigation
 import page_navigation as _pages
-from upload_ui import choose_files_interactively, run_gui
 import upload_flow
 import upload_flow as _flow
 from upload_flow import (
@@ -540,14 +539,14 @@ def run_browser_upload(paths: list[Path], *, headless: bool, create_report: bool
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="上传集团日报省内数据和能销数据")
-    parser.add_argument("files", nargs="*", help="能销 Excel 文件路径（省内数据使用内置模板自动生成）。不传则弹出文件选择窗口。")
+    parser.add_argument("files", nargs="*", help="能销 Excel 文件路径（省内数据使用内置模板自动生成）。")
     parser.add_argument("--login", action="store_true", help="登录并保存会话")
     parser.add_argument("--headless", action="store_true", help="无界面运行")
     parser.add_argument("--browser", action="store_true", help="使用浏览器页面上传模式")
     parser.add_argument("--force", action="store_true", help="接口模式下即使当天已上传也重新导入")
     parser.add_argument("--skip-report", action="store_true", help="只上传数据，不自动新建集团日报")
     parser.add_argument("--smoke-report", action="store_true", help="只测试能否进入日报管理页面，不上传也不新建报表")
-    parser.add_argument("--cli", action="store_true", help="不打开图形界面，使用命令行/文件选择模式")
+    parser.add_argument("--cli", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     config = load_config()
@@ -566,11 +565,9 @@ def main() -> int:
             smoke_daily_report_page(headless=args.headless)
             return 0
 
-        if not args.files and not args.cli and not args.browser and not args.headless:
-            run_gui()
-            return 0
-
-        paths = [Path(item) for item in args.files] if args.files else choose_files_interactively()
+        if not args.files:
+            parser.error("请提供能销 Excel 文件路径")
+        paths = [Path(item) for item in args.files]
         if args.browser:
             run_browser_upload(paths, headless=args.headless, create_report=not args.skip_report)
         else:

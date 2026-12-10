@@ -74,6 +74,8 @@ class BatchPlanNodeTests(unittest.TestCase):
           for (const payload of [null, {}, {retCode:'T200'}, {retCode:'T200',data:{}}, {retCode:'T200',data:[null]}, {retCode:'T200',data:[{}]}, {retCode:'T200',data:[{date:'2026-99-99',dataType:'TRADE'}]}, {retCode:'T500',data:[]}]) {
             assert.throws(() => m.parseImportResponse(payload));
           }
+          assert.equal(m.parseImportResponse([{date:'2026-11-16',dataType:'TRADE',detail:''}]).confirmed, true);
+          assert.equal(m.parseImportResponse([{date:'2026-11-16',dataType:'TRADE',detail:'invalid'}]).failed.length, 1);
           assert.equal(m.parseImportResponse({retCode:'T200',data:[]}).confirmed, false);
           assert.equal(m.parseImportResponse({retCode:'T200',data:[{date:'2026-11-16',dataType:'TRADE',detail:''}]}).confirmed, true);
           assert.equal(m.isDirectoryUploadFile('日前节点电价查询.xlsx'), false);

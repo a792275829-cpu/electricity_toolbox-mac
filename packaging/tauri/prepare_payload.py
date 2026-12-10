@@ -35,6 +35,7 @@ MODULE_DIRECTORIES = {
 # Fixed runtime inputs, including templates used indirectly by renderers.
 REQUIRED_RUNTIME_ASSETS = tuple(map(Path, (
     "500kV断面分析/500kV节点拓扑.md",
+    "toolbox_shared/data/china_holidays.json",
     "500kV断面分析/src/region_curves.js",
     "500kV断面分析/src/region_curves.css",
     '500kV断面分析/src/maintenance_view.js',
@@ -133,7 +134,7 @@ def prepare_forecast_seed(defaults: Path, workbook: Path | None = None) -> Path 
 def runtime_source(relative: Path) -> bool:
     if not build_support.exportable(relative):
         return False
-    if relative.as_posix() in {"desktop/python/auto_install.py", "desktop/python/service_bridge.py", "desktop/python/task_worker.py", "desktop/python/remote_updater.py", "desktop/python/github_update.py", "desktop/python/delta_update.py", "desktop/python/installer_image.py", "desktop/assets/app-icon-256.png"}:
+    if relative.as_posix() in {"desktop/python/auto_install.py", "desktop/python/service_bridge.py", "desktop/python/task_worker.py", "desktop/python/github_update.py", "desktop/python/delta_update.py", "desktop/python/installer_image.py", "desktop/assets/app-icon-256.png"}:
         return True
     if len(relative.parts) == 1:
         return relative.name.startswith("toolbox_") and relative.suffix == ".py"
@@ -215,6 +216,13 @@ def shrink_fallback_font(source: Path) -> None:
     )
 
 
+def copy_reusable_runtime(source: Path, destination: Path) -> None:
+    for name in ("python", "ms-playwright"):
+        shutil.copytree(source / name, destination / name, symlinks=True)
+    if (source / "node/bin/node").is_file():
+        shutil.copytree(source / "node", destination / "node", symlinks=True)
+
+
 def prepare(target: str, runtime_from: Path | None = None, forecast_workbook: Path | None = None):
     native = (
         "aarch64-apple-darwin"
@@ -252,9 +260,7 @@ def prepare(target: str, runtime_from: Path | None = None, forecast_workbook: Pa
             shutil.rmtree(runtime)
         runtime.mkdir()
         if runtime_from:
-            for name in ("python", "node", "ms-playwright"):
-                origin = runtime_from / name
-                shutil.copytree(origin, runtime / name, symlinks=True)
+            copy_reusable_runtime(runtime_from, runtime)
         else:
             uv = shutil.which("uv")
             if not uv:
@@ -301,16 +307,13 @@ def prepare(target: str, runtime_from: Path | None = None, forecast_workbook: Pa
     ensure_browser_runtime(runtime, native=target == native)
     uploader = source / "电力工具脚本/private-data-uploader-tool"
     package = json.loads((uploader / "package.json").read_text())
-    package["dependencies"]["playwright"] = build_support.PLAYWRIGHT_VERSION
-    (uploader / "package.json").write_text(
-        json.dumps(package, indent=2), encoding="utf-8"
-    )
-    (uploader / "package-lock.json").unlink(missing_ok=True)
+    if package["dependencies"]["playwright"] != build_support.PLAYWRIGHT_VERSION:
+        raise ValueError("上传器 package.json 必须锁定与 Python 相同的 Playwright 版本")
     npm = shutil.which("npm")
     run(
         [
             npm,
-            "install",
+            "ci",
             "--ignore-scripts",
             "--omit=optional",
             "--no-audit",

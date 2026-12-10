@@ -21,10 +21,10 @@
 - 文档边界：根 `README.md` 是入口与全局说明，工具的操作步骤、写入口径和故障处理在各自目录的 `README.md`；历史设计与测量在各自 `docs/README.md` 标注状态。改行为时同步对应模块文档，不要在根 README 复写一遍。
 
 - 批量交易分析的完整规划、文件名冲突检查、会话复用和失败策略位于 `toolbox_shared/trade_batch.py`。各 GUI、服务和 CLI 调用同一执行器；独立 GUI 保留部分完成，服务和 CLI 保留遇错停止。
-- 交易报表计算与生成位于 `toolbox_shared/trade_report.py`。工具箱页面、服务和偏差分析通过普通导入调用；独立脚本保留旧导出，Tk 组件仅在打开 GUI 时加载。固定日前／实时 HTML 摘要用于核对重构前后输出。
+- 交易报表计算与生成位于 `toolbox_shared/trade_report.py`。工具箱页面、服务和偏差分析通过普通导入调用；开发命令行可批量生成同样的报表。固定日前／实时 HTML 摘要用于核对重构前后输出。
 - 集团上传的省内表计算与写入位于 `toolbox_shared/province_excel.py`。A2 日期、B2 台数、C2 数值及格式回读后才提交；公式在内存中求值，一次序列化，已有数值原样保留。已有目标复用公共提交／回滚，新目标通过排他创建发布，失败清理临时文件并保留原数据。
 - `toolbox_shared/market_contracts.py` 维护市场表的精确字段顺序、工作表、列范围和来源日期。`tooling/fixtures/market_contract.json` 是固定契约快照；业务变更需明确核对后同步更新。D、D-1、D-2、D-6 为现有语义，不能依据报表名称猜测。
-- WPS 数值和区域逻辑位于 `toolbox_shared/wps_values.py`，浏览器／CDP 生命周期位于 `toolbox_shared/wps_browser.py`，Excel读取、映射和写入回读位于 `toolbox_shared/wps_service.py`；后两者均不依赖Tk。路径与启动锁由 `toolbox_shared/wps_paths.py` 共用。原GUI路径及函数导出保留，远程读取转发在GUI适配层处理。浏览器profile、锁与登录状态继续按工具隔离。
+- WPS 数值和区域逻辑位于 `toolbox_shared/wps_values.py`，浏览器／CDP 生命周期位于 `toolbox_shared/wps_browser.py`，Excel读取、映射和写入回读位于 `toolbox_shared/wps_service.py`。路径与启动锁由 `toolbox_shared/wps_paths.py` 共用。桌面端通过共享服务转发读取和写入。浏览器profile、锁与登录状态继续按工具隔离。
 - 500kV 的 HTML 展示位于 `500kV断面分析/src/map_html_view.py`，分析、拓扑和坐标构建保留在原模块。两种视图的固定输出摘要验证拆分时字节一致；有意调整展示时重新审核快照。
 - 市场日报的 Excel 显示值、主题颜色、单元格样式和合并区域布局位于 `gd_power_report/clearing_table_view.py`，业务指标解析仍在原模块；旧私有函数继续导出，百分比、日期、金额和合并单元格通过保存／重开回读验证。
 - 页面通过显式 `tool_id`、动作参数和 `page_contracts.py` 的字段契约路由业务，不以类名或提示文案推断动作。汇总文件路径由服务按复盘文件夹名称生成。
@@ -33,35 +33,12 @@
 - 任务失败在原错误文字之外携带稳定的 `error_detail`，包含错误码、工具、动作、失败阶段、原异常类型及退出码；旧客户端继续使用原错误文字，未知类别保留unknown。
 - 新输出通过macOS `renamex_np(RENAME_EXCL)` 排他发布，文件系统不支持该能力时尝试硬链接；两者均不可用时保留现有文件并报错，禁止退化为有覆盖竞态的先检查后替换。
 - 新的稳定纯逻辑使用正常导入；`runtime.load_module` 保留为旧独立脚本的兼容适配器。公共模块通过 `toolbox_shared.<模块>` 导入，保持模块／类型／锁的唯一身份；工具目录的同名辅助模块继续隔离。避免新增依赖进程全局 `sys.path`／`sys.modules` 修改的业务逻辑。
-- 动态加载器保留解释器目录与工作区 `.venv/` 中的依赖。Tk 界面对照使用复制的解释器和 `PYTHONHOME`，此时 `sys.prefix` 指向基础 Python，依赖仍从 `.venv/` 导入；不得把 NumPy、pandas 等依赖作为工具本地模块清理，否则重新导入会破坏内部对象身份。
+- 动态加载器保留解释器目录与工作区 `.venv/` 中的依赖。不得把 NumPy、pandas 等依赖作为工具本地模块清理，否则重新导入会破坏内部对象身份。
 - 发行源码过滤会包含 `toolbox_shared/` 与已有工具目录中的新源码，维护测试同时检查本轮提取模块实际被包含。
 
-## macOS 辅助功能试验
+## macOS 辅助功能审计
 
-从仓库根目录运行 `./00_启动/源码调试版.command --accessibility-probe`。驱动脚本由根 `.venv` 执行，使用 uv 安装独立的 Python 3.14.6、从固定 SHA-256 的官方源码构建 Tcl/Tk 9.1.0，并构建对应 `_tkinter` 扩展。界面主题所需 Pillow 的版本与 wheel 哈希复用现有依赖锁，安装到隔离目录；不会修改根 `.venv`、正式包或已安装应用。首次构建需要网络与 Xcode Command Line Tools，构建日志为 `.toolbox/accessibility/build.log`；系统临时构建目录被回收后会重新构建。
-
-窗口复用实际 `OnlineEnergyPage`，只替换外部执行边界。所有导出请求都是界面验证请求，不运行网站取数或 Excel 写入。验证 PID、日期、任务状态与请求计数记录在 `logs/accessibility-probe-ui.json`，界面数据位于 `~/Library/Application Support/com.electricity.toolbox/development/data/accessibility-probe/`。
-
-窗口打开后，在另一个终端运行：
-
-```sh
-probe_pid=$(.venv/bin/python -c 'import json; print(json.load(open("logs/accessibility-probe-ui.json"))["pid"])')
-.venv/bin/python tooling/accessibility_probe.py --audit "$probe_pid"
-```
-
-审计调用 `tooling/macos_ax_probe.swift`，需要**控制端进程**已有 macOS 辅助功能权限，不会自动弹出授权请求或修改权限。它通过实际 AX 接口检查六个控件、稳定标识、启用状态、日期写入回读及按钮是否到达原页面；结果在 `logs/accessibility-probe-summary.json`，完整 AX 证据在 `logs/accessibility-ax-{initial,set,press}.json`。只有六项全部通过才返回 0，否则返回 2；当前 Tk 9.1.0 试验预期返回 2，不能用于正式版兼容性声明。
-
-元数据契约测试是 `电力工具箱/tests/test_accessibility.py`。现有 Tk 8.6 下运行时六项原生测试跳过；在隔离运行时可运行：
-
-```sh
-cd 电力工具箱
-PYTHONPATH="../.toolbox/accessibility/extension:../.toolbox/accessibility/dependencies:.." \
-  uv run --python 3.14.6 python -m unittest tests.test_accessibility -v
-```
-
-这些单测仅验证语义同步、原有校验和资源清理，不能替代跨进程 AX 验收。隔离环境只安装界面所需依赖，未完成 Tk 9.1 全部业务模块兼容性验证；真实登录、取数、写入及上传均未执行。测量和取舍见[验证记录](../电力工具箱/docs/2026-11-17-accessibility-probe.md)。
-
-WebView / React 的后续试验使用 `tooling/webview_accessibility_audit.py` 和同一 Swift AX 客户端，直接操作独立的 Tauri 窗口并回读工作簿；启动、依赖、数据隔离和验收命令统一见 [desktop/README.md](../desktop/README.md#webview--react-导出页试用)。
+WebView / React 审计使用 `tooling/webview_accessibility_audit.py` 和 Swift AX 客户端，直接操作独立的 Tauri 窗口并回读工作簿。启动、依赖、数据隔离和验收命令见 [桌面端说明](../desktop/README.md)。
 
 ## 更新兼容矩阵
 
@@ -79,7 +56,7 @@ WebView / React 的后续试验使用 `tooling/webview_accessibility_audit.py` �
 
 ## 安装包性能对比
 
-`benchmark_installer.py` 使用两个包内的解释器与依赖，在同一台 Mac 串行、交替执行 9 类离线场景；每项先预热，再各测 7 次。以新进程测导入／Tk 界面、合成 Excel 写后回读、项目预测模型、后台／可见／双浏览器、PDF 和 Node 上传浏览器。`before` 恢复优化前默认 headless shell 策略，`after` 使用该包内的实际浏览器策略；双方业务源码必须相同，仅允许浏览器策略适配模块本身不同，以便验证策略恢复。
+`benchmark_installer.py` 使用两个包内的解释器与依赖，在同一台 Mac 串行、交替执行 9 类离线场景；每项先预热，再各测 7 次。以新进程测依赖导入、合成 Excel 写后回读、项目预测模型、后台／可见／双浏览器、PDF 和 Node 上传浏览器。`before` 恢复优化前默认 headless shell 策略，`after` 使用该包内的实际浏览器策略；双方业务源码必须相同，仅允许浏览器策略适配模块本身不同，以便验证策略恢复。
 
 ```sh
 .venv/bin/python tooling/benchmark_installer.py \

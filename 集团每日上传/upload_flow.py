@@ -22,6 +22,7 @@ from toolbox_shared.province_excel import (
     number_or_none,
     write_province_workbook,
 )
+from toolbox_shared.storage import data_path
 from upload_files import UPLOAD_TYPES, UploadFile
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -126,6 +127,7 @@ def dump_upload_diagnostics(page: Page) -> str:
         """
     )
     path = data_path(SCRIPT_DIR) / f"upload_page_diagnostics_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return str(path)
 

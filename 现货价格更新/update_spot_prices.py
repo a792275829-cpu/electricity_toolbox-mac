@@ -44,10 +44,6 @@ AUTH_LOCK_PATH = Path(str(AUTH_STATE_PATH) + ".lock")
 CONFIG_PATH = data_path(SCRIPT_DIR / "config.json")
 FALLBACK_CONFIG_PATH = data_path(WORKSPACE_DIR / "上网电量抓取" / "config.json")
 
-DEFAULT_WORKBOOK_DIR = Path.home() / "Desktop" / "日常工作"
-DEFAULT_GUIHU_WORKBOOK = DEFAULT_WORKBOOK_DIR / "2026年现货价格分析（2026.8.14更新）-归湖.xlsx"
-DEFAULT_TUOLIAN_WORKBOOK = DEFAULT_WORKBOOK_DIR / "2026年现货价格分析（2026.8.14更新）-鮀莲.xlsx"
-DEFAULT_HAIFENG_WORKBOOK = DEFAULT_WORKBOOK_DIR / "2026年现货价格分析-海风.xlsx"
 STATION_KEYS = ("归湖", "鮀莲", "海风")
 DAY_AHEAD_SHEET = "日前价格"
 REAL_TIME_SHEET = "实时价格"
@@ -147,6 +143,11 @@ def date_range(start_date: date, end_date: date) -> tuple[date, ...]:
         start_date + timedelta(days=offset)
         for offset in range((end_date - start_date).days + 1)
     )
+
+
+DEFAULT_GUIHU_WORKBOOK = Path("现货价格分析-归湖.xlsx")
+DEFAULT_TUOLIAN_WORKBOOK = Path("现货价格分析-鮀莲.xlsx")
+DEFAULT_HAIFENG_WORKBOOK = Path("现货价格分析-海风.xlsx")
 
 
 def default_targets(
@@ -996,7 +997,9 @@ def main() -> int:
         start_date = validate_date(args.start_date)
         end_date = validate_date(args.end_date or args.start_date)
         targets = default_targets(
-            args.guihu_workbook, args.tuolian_workbook, args.haifeng_workbook,
+            args.guihu_workbook,
+            args.tuolian_workbook,
+            args.haifeng_workbook,
             selected_stations=args.stations,
         )
         if args.dry_run:

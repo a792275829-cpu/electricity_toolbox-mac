@@ -176,6 +176,8 @@ def run_pipeline(
     future_snapshot: pd.DataFrame | None = None,
     snapshot_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if training_months is not None and (not isinstance(training_months, int) or not 0 <= training_months <= 24):
+        raise ValueError("训练窗口填 0 自动选择，或填写 1 至 24 个月")
     if not 1 <= forecast_days <= MAX_FORECAST_DAYS:
         raise ValueError(f"预测天数必须在 1 至 {MAX_FORECAST_DAYS} 之间")
     input_path, output_dir = Path(input_path).expanduser().resolve(), Path(output_dir).expanduser().resolve()
@@ -222,8 +224,6 @@ def run_pipeline(
     months = default_months if training_months in (None, 0) else training_months
     weight = default_weight if blend_weight is None else blend_weight
     weekly_reference_weight = .125 if forecast_days > 1 and blend_weight is None else 0.
-    if months <= 0:
-        raise ValueError('训练窗口月数必须大于0，或用0自动选择')
     if not 0 <= weight <= 1:
         raise ValueError('模型集成权重必须在0至1之间')
     horizon = '' if forecast_days == 1 else f'_D+1至D+{forecast_days}'
@@ -317,6 +317,8 @@ def main() -> None:
     parser.add_argument('--fetch-future-inputs', action='store_true', help='实验时抓取并核验D+1供需曲线发布时间')
     parser.add_argument('--historical-only', action='store_true', help='只使用历史信息，禁用预测日供需抓取')
     args = parser.parse_args()
+    if not 0 <= args.training_months <= 24:
+        parser.error("训练窗口填 0 自动选择，或填写 1 至 24 个月")
     paths = resolve_paths(config_path=args.config)
     as_of = args.as_of or datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat()
     if args.update_master and args.compare_algorithms:

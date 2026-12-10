@@ -7,7 +7,6 @@ import sys
 import tempfile
 import threading
 import time
-import tkinter as tk
 import unittest
 import runpy
 import os
@@ -507,7 +506,20 @@ class GroupUploadRuntimeTests(unittest.TestCase):
 
         self.assertEqual(context.request.posts[0][1]["templateId"], module.DEFAULT_DAILY_REPORT_TEMPLATE_ID)
 
-    def test_group_upload_smoke_report_cli_skips_file_selection(self) -> None:
+    def test_diagnostics_are_saved_under_managed_data_root(self):
+        from toolbox.runtime import ToolPaths, load_module
+
+        workspace = Path(__file__).resolve().parents[2]
+        module = load_module("group_upload_diagnostics_fixture", ToolPaths(workspace).group_upload)
+        page = mock.Mock()
+        page.evaluate.return_value = {"title": "fixture"}
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ, TOOLBOX_CODE_ROOT=str(workspace), TOOLBOX_DATA_ROOT=directory):
+                path = Path(module.dump_upload_diagnostics(page))
+            self.assertEqual(path.parent, Path(directory).resolve() / "集团每日上传")
+            self.assertEqual(path.read_text(encoding="utf-8").strip(), '{\n  "title": "fixture"\n}')
+
+    def test_group_upload_smoke_report_cli_skips_upload(self) -> None:
         from toolbox.runtime import ToolPaths, load_module
 
         paths = ToolPaths(Path(__file__).resolve().parents[2])
@@ -516,13 +528,13 @@ class GroupUploadRuntimeTests(unittest.TestCase):
         with (
             mock.patch.object(sys, "argv", ["upload_daily_report.py", "--smoke-report"]),
             mock.patch.object(module, "smoke_daily_report_page") as smoke,
-            mock.patch.object(module, "choose_files_interactively") as choose_files,
+            mock.patch.object(module, "run_api_upload") as upload,
         ):
             exit_code = module.main()
 
         self.assertEqual(exit_code, 0)
         smoke.assert_called_once()
-        choose_files.assert_not_called()
+        upload.assert_not_called()
 
 
 

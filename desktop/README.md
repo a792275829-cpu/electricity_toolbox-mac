@@ -87,7 +87,7 @@ python packaging/tauri/build_dmg.py desktop/src-tauri/target/release/bundle/maco
 
 构建机需要 `uv`、Node/npm、Rust 和根目录 Python 依赖；`.venv` 里装有 `fontTools` 时打包会把兜底中文字体裁成 GB2312 子集（23.96 → 5.45 MiB），没有则保留完整字体并打印警告。资源输出到 Git 忽略的 `desktop/src-tauri/payload/`；安装包位于 `desktop/src-tauri/target/release/bundle/`，指定 `--target` 时多一层目标目录。
 
-`payload/runtime/` 只保留一份 Node：Python Playwright 轮子自带的 `driver/node`，业务 JS 脚本通过 `toolbox.runtime.node_executable()` 复用它；打包时 `prune_runtime.py` 会删除独立暂存的 `runtime/node`、`pip`/`setuptools`、Tk 9 和重复的 `python3` 副本。
+`payload/runtime/` 只保留一份 Node：Python Playwright 轮子自带的 `driver/node`，业务 JS 脚本通过 `toolbox.runtime.node_executable()` 复用它；打包时 `prune_runtime.py` 会删除独立暂存的 `runtime/node`、`pip`/`setuptools`、Tcl/Tk、Python 头文件和重复的 `python3` 副本。
 
 DMG 内部仍需构建 `.app` 作为中间产物，并保留 macOS ad-hoc 代码签名；不生成或分发独立 App 压缩包。
 
@@ -145,6 +145,6 @@ npm --prefix desktop test
 npm --prefix desktop run web:build
 ```
 
-原版交互回归在 `电力工具箱/` 中运行 `../.venv/bin/python -m unittest tests.test_platform_ui tests.test_date_inputs tests.test_task_widgets tests.test_wind_forecast_page tests.test_summary_upload_page tests.test_spot_price_page tests.test_transaction_info_page tests.test_login_ui tests.test_catalog_loading`。
+源码桌面启动使用独立开发数据。正常退出会先等待写入任务收尾，后台断连后仍可用关闭窗口或 Cmd+Q 退出。
 
 真实取数、账号登录、Excel/WPS 写入、上传和 Mac 安装／更新，需要对应系统和有效账号进行业务验收。自动测试不会向生产网站上传测试数据。

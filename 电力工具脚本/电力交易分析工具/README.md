@@ -23,7 +23,7 @@
 .venv/bin/python 电力工具脚本/电力交易分析工具/generate_electricity_report.py --output-dir ~/Downloads a.xlsx b.xlsx
 ```
 
-`--output` 指定单个 HTML 路径，`--no-gui` 强制命令行模式。
+`--output` 指定单个 HTML 路径。
 
 配套“快报”支持海门四机与六机模板，容量与负荷率按厂名、机组标签关联；海门新增 #5、#6 行后，东莞仍取自身合计行。出清电量、价格与收益继续取来源汇总页已有明细，不为调试占位补造交易数据。
 
@@ -31,8 +31,8 @@
 
 ## 实现位置
 
-- 批量执行、文件名冲突检查、会话复用与失败策略：`toolbox_shared/trade_batch.py`。GUI 保留部分完成，服务和 CLI 遇错停止。
-- 报表计算与 HTML 生成：`toolbox_shared/trade_report.py`。工具箱页面、服务和偏差分析都通过普通导入调用；Tk 组件只在打开 GUI 时加载。
+- 批量执行、文件名冲突检查、会话复用与失败策略：`toolbox_shared/trade_batch.py`。桌面任务和 CLI 遇错停止。
+- 报表计算与 HTML 生成：`toolbox_shared/trade_report.py`。工具箱页面、服务和偏差分析都通过普通导入调用。
 - `find_output_range_deviation_days.py` 是配套的出力受限天数统计脚本，`--help` 查看参数。
 
 ## 测试

@@ -4,7 +4,6 @@ import json
 import tempfile
 import sys
 import time
-import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +23,26 @@ def response(payload, status=200):
 
 
 class LoginPolicyTests(unittest.TestCase):
+    def test_managed_manual_login_and_pdf_upload_use_isolated_configs(self):
+        from toolbox_shared.login_tools import login_tool
+        from toolbox_shared.credentials import write_private_json
+        import os
+
+        workspace = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            for tool, name in (("市场表更新", "market-fixture"), ("广东运行日报PDF解析", "pdf-fixture")):
+                write_private_json(data / tool / "config.json", {"username": name, "password": "sample"})
+            with mock.patch.dict(os.environ, TOOLBOX_CODE_ROOT=str(workspace), TOOLBOX_DATA_ROOT=str(data)):
+                with mock.patch("toolbox_shared.auth_loader.load_login_module") as auth, \
+                     mock.patch("toolbox_shared.auth_loader.standalone_login") as login:
+                    login_tool(workspace, "market-table")
+                    self.assertEqual(login.call_args.args[1].username, "market-fixture")
+                    self.assertEqual(auth.call_args.kwargs["state_dir"], workspace / "市场表更新")
+                with mock.patch.object(sys, "path", [str(workspace / "广东运行日报PDF解析"), *sys.path]):
+                    from gd_pdf_tool import uploader
+                self.assertEqual(uploader.load_upload_config().username, "pdf-fixture")
+
     def test_api_success_skips_page_navigation_in_both_consumers(self):
         root = Path(__file__).resolve().parents[2]
         for index, script in enumerate(("上网电量抓取/export_online_energy.py", "集团每日上传/upload_daily_report.py")):

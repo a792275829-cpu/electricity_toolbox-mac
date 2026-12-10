@@ -84,7 +84,7 @@ jobs:
         with:
           workspaces: desktop/src-tauri -> target
       - run: >-
-          uv pip install --python python --require-hashes --no-deps --only-binary :all: -r ${{ matrix.requirements }}
+          uv pip install --python python --require-hashes --no-deps --only-binary :all: -r ${{ matrix.requirements }} -r packaging/tauri/requirements-build-macos.lock
       - run: python -m playwright install chromium
       - run: npm ci
         working-directory: desktop

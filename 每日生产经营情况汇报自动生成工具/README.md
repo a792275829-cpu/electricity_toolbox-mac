@@ -143,7 +143,6 @@ Word 的运行策略及 D-2 日清分市场分析中，“地方电源出力”�
 ```text
 每日生产经营情况汇报自动生成工具/
 ├── scripts/
-│   ├── report_gui.py                  # 独立 GUI 入口，工具箱页面复用同一套流程
 │   ├── generate_red_marked_report.py  # Word 生成（含红头版本）
 │   ├── fetch_daily_data.py            # D-2 日清数据
 │   ├── fetch_load_compare.py          # 负荷对比

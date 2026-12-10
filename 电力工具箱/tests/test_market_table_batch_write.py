@@ -21,8 +21,8 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             path = Path(folder) / "market.xlsx"
             book = Workbook()
             market = book.active
-            market.title = module.MARKET_SHEET_NAME
-            cost = book.create_sheet(module.COST_SHEET_NAME)
+            market.title = module.market_sheet_name(date(2026, 1, 1))
+            cost = book.create_sheet(module.cost_sheet_name(date(2026, 1, 1)))
             for row in range(2, 10):
                 market.cell(row, 1, earlier + timedelta(days=row - 2))
                 cost.cell(row, 1, market.cell(row, 1).value)
@@ -69,8 +69,8 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             self.assertEqual(backup.read_bytes(), original)
             saved = load_workbook(path)
             try:
-                market = saved[module.MARKET_SHEET_NAME]
-                cost = saved[module.COST_SHEET_NAME]
+                market = saved[module.market_sheet_name(date(2026, 1, 1))]
+                cost = saved[module.cost_sheet_name(date(2026, 1, 1))]
                 self.assertEqual([market[cell].value for cell in ("B8", "B9", "C9", "D9")],
                                  [0, "=1+1", 99, 22])
                 self.assertEqual([market[cell].value for cell in ("V7", "AG7", "V8", "AG8")],
@@ -87,7 +87,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
         module = load_module('market_array_protection', Path(__file__).resolve().parents[2] / '市场表更新/update_market_table.py')
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'market.xlsx'
-            book = Workbook(); sheet = book.active; sheet.title = module.MARKET_SHEET_NAME
+            book = Workbook(); sheet = book.active; sheet.title = module.market_sheet_name(date(2026, 1, 1))
             sheet['A2'] = date(2026, 10, 8)
             sheet['V2'] = ArrayFormula(ref='V2:X2', text='=SEQUENCE(1,3)')
             sheet['W2'] = 2; sheet['W2'].number_format = '0.00%'
@@ -96,7 +96,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             self.assertEqual((result['count'], result['skipped']), (9, 3))
             book = load_workbook(path)
             try:
-                sheet = book[module.MARKET_SHEET_NAME]
+                sheet = book[module.market_sheet_name(date(2026, 1, 1))]
                 self.assertEqual(sheet['V2'].value.ref, 'V2:X2')
                 self.assertEqual(sheet['V2'].value.text, '=SEQUENCE(1,3)')
                 self.assertEqual(sheet['W2'].value, 2)
@@ -110,7 +110,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
         module = load_module("market_tail_extension", Path(__file__).resolve().parents[2] / "市场表更新/update_market_table.py")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "market.xlsx"
-            book = Workbook(); sheet = book.active; sheet.title = module.MARKET_SHEET_NAME
+            book = Workbook(); sheet = book.active; sheet.title = module.market_sheet_name(date(2026, 1, 1))
             sheet["A2"] = date(2026, 10, 8); sheet["A2"].number_format = "yyyy/m/d"
             sheet["V2"] = 99; sheet["V2"].number_format = "0.00%"
             sheet["A30"].number_format = "yyyy/m/d"
@@ -121,7 +121,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
                 values=list(range(12)), start_column="V", expected_count=12, label="日前市场")
             book = load_workbook(path)
             try:
-                sheet = book[module.MARKET_SHEET_NAME]
+                sheet = book[module.market_sheet_name(date(2026, 1, 1))]
                 self.assertEqual([sheet.cell(r, 1).value.date() for r in (3, 4, 5)],
                                  [date(2026, 10, d) for d in (9, 10, 11)])
                 self.assertIsNone(sheet["V3"].value)
@@ -137,7 +137,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
                              Path(__file__).resolve().parents[2] / "市场表更新/update_market_table.py")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "market.xlsx"
-            book = Workbook(); sheet = book.active; sheet.title = module.MARKET_SHEET_NAME
+            book = Workbook(); sheet = book.active; sheet.title = module.market_sheet_name(date(2026, 1, 1))
             sheet["A2"] = date(2026, 10, 8); sheet["V2"] = 99
             book.save(path); book.close()
 
@@ -145,7 +145,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             self.assertEqual((skipped["count"], skipped["skipped"]), (11, 1))
             book = load_workbook(path)
             try:
-                sheet = book[module.MARKET_SHEET_NAME]
+                sheet = book[module.market_sheet_name(date(2026, 1, 1))]
                 self.assertEqual(sheet["V2"].value, 99)
                 self.assertEqual(sheet["W2"].value, 1)
             finally:
@@ -156,7 +156,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             self.assertEqual((written["count"], written["skipped"]), (12, 0))
             book = load_workbook(path)
             try:
-                sheet = book[module.MARKET_SHEET_NAME]
+                sheet = book[module.market_sheet_name(date(2026, 1, 1))]
                 self.assertEqual(tuple(sheet.cell(2, column).value for column in range(22, 34)),
                                  tuple(range(12)))
             finally:
@@ -174,7 +174,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
         for problem in ("footer", "merge", "history", "year", "duplicate", "month"):
             with self.subTest(problem=problem), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "market.xlsx"
-                book = Workbook(); sheet = book.active; sheet.title = module.MARKET_SHEET_NAME
+                book = Workbook(); sheet = book.active; sheet.title = module.market_sheet_name(date(2026, 1, 1))
                 sheet["A2"] = date(2026, 10, 8)
                 if problem == "footer": sheet["A3"] = "10月合计"
                 if problem == "merge": sheet.merge_cells("A3:A4")
@@ -221,21 +221,21 @@ class MarketTableBatchWriteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "market.xlsx"
             workbook = Workbook()
-            workbook.active.title = module.MARKET_SHEET_NAME
+            workbook.active.title = module.market_sheet_name(date(2026, 1, 1))
             workbook.active["V2"] = 0.125
             workbook.active["V2"].number_format = "0.00%"
             workbook.save(path)
             original = path.read_bytes()
             session = module.WorkbookWriteSession(path)
             updated = session.get_workbook()
-            updated[module.MARKET_SHEET_NAME]["V2"] = 0.25
-            session.record(updated[module.MARKET_SHEET_NAME]["V2"])
+            updated[module.market_sheet_name(date(2026, 1, 1))]["V2"] = 0.25
+            session.record(updated[module.market_sheet_name(date(2026, 1, 1))]["V2"])
             save = updated.save
 
             def corrupt_format(target):
                 save(target)
                 changed = load_workbook(target)
-                changed[module.MARKET_SHEET_NAME]["V2"].number_format = "0.000"
+                changed[module.market_sheet_name(date(2026, 1, 1))]["V2"].number_format = "0.000"
                 changed.save(target)
                 changed.close()
 
@@ -257,7 +257,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             path = Path(directory) / "market.xlsx"
             workbook = Workbook()
             sheet = workbook.active
-            sheet.title = module.COST_SHEET_NAME
+            sheet.title = module.cost_sheet_name(date(2026, 1, 1))
             sheet["A2"] = date(2026, 9, 23)
             sheet["A3"] = date(2026, 9, 24)
             sheet["AA2"].number_format = "[$-409]yyyy/mm/dd;@"
@@ -271,8 +271,8 @@ class MarketTableBatchWriteTests(unittest.TestCase):
 
             saved = load_workbook(path)
             try:
-                self.assertEqual(saved[module.COST_SHEET_NAME]["AA3"].value, 504)
-                self.assertEqual(saved[module.COST_SHEET_NAME]["AA3"].number_format, "0_ ")
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["AA3"].value, 504)
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["AA3"].number_format, "0_ ")
             finally:
                 saved.close()
 
@@ -285,7 +285,7 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             path = Path(directory) / "market.xlsx"
             workbook = Workbook()
             sheet = workbook.active
-            sheet.title = module.MARKET_SHEET_NAME
+            sheet.title = module.market_sheet_name(date(2026, 1, 1))
             sheet["A2"] = date(2026, 7, 2)
             workbook.save(path)
             original_bytes = path.read_bytes()
@@ -308,8 +308,8 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             path = Path(directory) / "market.xlsx"
             workbook = Workbook()
             market = workbook.active
-            market.title = module.MARKET_SHEET_NAME
-            cost = workbook.create_sheet(module.COST_SHEET_NAME)
+            market.title = module.market_sheet_name(date(2026, 1, 1))
+            cost = workbook.create_sheet(module.cost_sheet_name(date(2026, 1, 1)))
             for sheet in (market, cost):
                 sheet["A2"] = date(2026, 7, 1)
                 sheet["A3"] = date(2026, 7, 2)
@@ -345,12 +345,12 @@ class MarketTableBatchWriteTests(unittest.TestCase):
             self.assertEqual(operation_summary["skipped"], 1)
             saved = load_workbook(path, data_only=False)
             try:
-                self.assertEqual(saved[module.MARKET_SHEET_NAME]["V3"].value, 0)
-                self.assertEqual(saved[module.MARKET_SHEET_NAME]["V3"].number_format, "0.00%")
-                self.assertEqual(saved[module.COST_SHEET_NAME]["N3"].value, 0)
-                self.assertEqual(saved[module.COST_SHEET_NAME]["N3"].number_format, "0.00")
-                self.assertEqual(saved[module.COST_SHEET_NAME]["B3"].value, "已有")
-                self.assertEqual(saved[module.COST_SHEET_NAME]["C3"].value, None)
+                self.assertEqual(saved[module.market_sheet_name(date(2026, 1, 1))]["V3"].value, 0)
+                self.assertEqual(saved[module.market_sheet_name(date(2026, 1, 1))]["V3"].number_format, "0.00%")
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["N3"].value, 0)
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["N3"].number_format, "0.00")
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["B3"].value, "已有")
+                self.assertEqual(saved[module.cost_sheet_name(date(2026, 1, 1))]["C3"].value, None)
             finally:
                 saved.close()
 

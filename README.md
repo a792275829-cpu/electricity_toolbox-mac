@@ -21,9 +21,9 @@
 
 ## 安装与启动
 
-### DMG 桌面版（推荐）
+### DMG 桌面版
 
-适用于 **macOS 14+、Apple 芯片 Mac**，内置 Python、Node、Chromium 与 Tcl/Tk，无需单独安装运行环境。
+适用于 **macOS 14+、Apple 芯片 Mac**，日常业务通过 DMG 安装桌面版，内置 Python、Node 和 Chromium。
 
 1. 打开[最新发行页](https://github.com/a792275829-cpu/electricity-toolbox-scripts/releases/latest)，在 **Assets** 中下载以 `-apple-silicon.dmg` 结尾的文件。安装前退出正在运行的旧工具箱。
 2. 打开 DMG，双击“安装到我的应用程序.command”。
@@ -31,9 +31,9 @@
 
 后续在应用内点击“开始更新”，自动下载、校验、安装并重启，保留配置、登录态与业务数据。首次打开被 macOS 拦截、旧版迁移或更新故障，见[桌面版说明](desktop/README.md#首次安装与旧版迁移)和[启动故障恢复](desktop/docs/startup-recovery.md)。
 
-### 源码运行
+### 开发者模式
 
-需要 macOS 14+、Python 3.11，以及用于网页登录的 Google Chrome。Node.js 18+ 仅供“出清结果汇总上传”“私有数据批量上传”的上传功能使用；缺少 Node 时仍可汇总及使用其他 Python 工具。
+运行源码桌面界面需要 Apple 芯片 Mac、macOS 14+、Python 3.11、Node.js/npm 和 Rust/Cargo。单独运行 Python 模块时，只有使用 Node 的子工具需要 Node。开发界面的数据保存在独立的 development 目录。
 
 ```bash
 git clone https://github.com/a792275829-cpu/electricity-toolbox-scripts.git

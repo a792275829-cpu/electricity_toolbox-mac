@@ -3,13 +3,17 @@
 The 24 MiB Noto Serif SC variable font only serves as a fallback when no system
 CJK font loads, so shipping all 30k glyphs costs most of its size for nothing.
 The subset keeps every GB2312 character plus every non-ASCII character that
-appears in the harvested sources, so metric-compatible text still renders.
+appears in the harvested sources, plus the CJK auto-hinting reference glyphs.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 EXTRA_CHARS = "　、。，．·；：？！…—～《》〈〉“”‘’（）【】「」"
+# FreeType 2.14.3 CJK auto-hinting uses these reference glyphs to fit strokes.
+# The rest of its CJK reference characters are already covered by GB2312.
+# https://github.com/freetype/freetype/blob/VER-2-14-3/src/autofit/afblue.dat
+CJK_HINT_REFERENCES = "來個們別動嗎學將對師斷時會樣沒為現當經裡說調費軍這進過還開間陳際隨齊"
 SOURCE_SUFFIXES = (".py",)
 
 
@@ -36,7 +40,7 @@ def harvested_characters(paths: list[Path]) -> set[str]:
 
 def desired_characters(sources: list[Path]) -> set[str]:
     printable = {chr(code) for code in range(0x20, 0x7F)}
-    return gb2312_characters() | harvested_characters(sources) | printable | set(EXTRA_CHARS)
+    return gb2312_characters() | harvested_characters(sources) | printable | set(EXTRA_CHARS + CJK_HINT_REFERENCES)
 
 
 def shrink(font_path: Path, sources: list[Path]) -> dict:
