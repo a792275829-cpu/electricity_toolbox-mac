@@ -137,6 +137,7 @@ export function Modal({
     const last = document.activeElement as HTMLElement | null;
     const dialog = ref.current;
     dialog?.showModal();
+    dialog?.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
     return () => {
       dialog?.close();
       last?.focus();
@@ -147,6 +148,18 @@ export function Modal({
       ref={ref}
       aria-label={title}
       className={`tb-modal ${wide ? "wide" : ""}`}
+      onKeyDown={(event) => {
+        // WKWebView does not consistently emit cancel for Escape in a search field.
+        if (
+          event.key === "Escape" &&
+          !event.nativeEvent.isComposing &&
+          !event.defaultPrevented
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

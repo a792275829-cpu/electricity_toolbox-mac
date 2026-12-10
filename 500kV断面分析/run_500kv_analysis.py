@@ -11,6 +11,7 @@ if str(MODULE_ROOT) not in sys.path:
 
 from src.generate_500kv_blockage_map import generate_blockage_map
 from toolbox_shared.trade_batch import plan_batch_outputs
+from toolbox_shared.task_progress import report_progress
 
 
 DEFAULT_TOPOLOGY = MODULE_ROOT / "500kV节点拓扑.md"
@@ -77,6 +78,7 @@ def run_many(
             flush=True,
         )
         print(f"分析网页：{result.html_path}", flush=True)
+        report_progress(index, len(planned))
 
     print(f"全部完成：共生成 {len(html_paths)} 个分析网页。", flush=True)
     return html_paths

@@ -32,10 +32,11 @@ class WebUI:
 
     def call(self, method, params):
         if method == "ui.bootstrap":
+            from .file_rules import review_folder_for_day
             catalog = self.service.call("catalog", {})
             overrides = {
                 "report": {"online_workbook":"", "day_ahead_workbook":"", "daily_workbook":"", "template_report":""},
-                "summary-upload": {"mode":"summary", "input_dir":str(Path.home()/"Desktop/日常工作/复盘"/f"{(date.today()+timedelta(days=1)).month}-{(date.today()+timedelta(days=1)).day}")},
+                "summary-upload": {"mode":"summary", "input_dir":str(review_folder_for_day(date.today()))},
                 "guangdong-price": {"master_workbook":str(self.paths.guangdong_price_master_workbook),"prediction_output_dir":str(self.paths.guangdong_prediction_output_dir)},
             }
             initial = {}
@@ -151,6 +152,9 @@ class WebUI:
                 if path and (parsed := clearing_file_date(Path(path)))
             }
             return dict(day=day, matched=matched, existing=existing)
+        if method == "ui.daily.context":
+            from .file_rules import daily_clearing_context
+            return daily_clearing_context(params.get("date", ""), params.get("files", {}))
         if method == "ui.daily.date":
             path = Path(params["path"]).expanduser()
             if path.suffix.lower() != ".pdf" or not path.is_file():

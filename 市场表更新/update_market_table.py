@@ -27,6 +27,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE = SCRIPT_DIR.parent
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
+from toolbox_shared.task_progress import report_progress
 from toolbox_shared.task_cancellation import cancellation_checkpoint
 from toolbox_shared.dates import select_dated_record
 from toolbox_shared.auth_loader import load_login_module
@@ -1366,6 +1367,7 @@ def run_update_range(
                 run_date = start_date + timedelta(days=offset)
                 log(f"[{offset + 1}/{days}] 更新基准日期 {run_date.isoformat()}。")
                 results[run_date] = _update_day(workbook_path, run_date, context, overwrite=overwrite)
+                report_progress(offset + 1, days)
         finally:
             context.close()
     return results

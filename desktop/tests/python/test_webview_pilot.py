@@ -102,6 +102,37 @@ class WebViewPilotTests(unittest.TestCase):
             finally:
                 book.close()
 
+    def test_background_events_deliver_progress_and_completion_without_polling(self):
+        task_id = self.start()
+        changed = False
+        while True:
+            event = self.rows.get(timeout=10).get("event", {})
+            if event.get("kind") == "tasks-changed":
+                changed = True
+            if event.get("kind") == "task-finished":
+                self.assertEqual(event["state"], "succeeded")
+                break
+        self.assertTrue(changed)
+        progress = [row["progress"] for row in self.value("events")["events"]
+                    if row["task_id"] == task_id and row["kind"] == "progress"]
+        self.assertEqual(len(progress), 12)
+        self.assertEqual(progress, sorted(progress))
+        self.assertAlmostEqual(progress[-1], 12 / 13)
+
+    def test_shared_clearing_context_validates_exact_dates_at_new_year(self):
+        folder = Path(self.temp.name)
+        paths = {key: folder / f"出清情况_{day}.xlsx" for key, day in
+                 (("d", "2027-01-01"), ("d1", "2026-12-31"), ("d2", "2026-12-30"))}
+        for path in paths.values():
+            path.touch()
+        data = self.value("ui.daily.context", {"date": "2027-01-01", "files": {
+            key: str(path) for key, path in paths.items()}})
+        self.assertEqual(data["dates"], dict(d="2027-01-01", d1="2026-12-31", d2="2026-12-30"))
+        self.assertEqual(data["files"]["d1"], str(paths["d1"].resolve()))
+        self.assertTrue(data["review_dir"].endswith("/日常工作/复盘/1-2"))
+        self.assertIn("文件名日期应为 2027-01-01", self.rpc("ui.daily.context", {
+            "date": "2027-01-01", "files": {"d": str(paths["d1"])}})["error"])
+
     def test_cancel_stops_real_worker_without_creating_output(self):
         task_id = self.start()
         self.assertTrue(self.value("cancel", {"task_id": task_id}))
@@ -126,6 +157,9 @@ class WebViewPilotTests(unittest.TestCase):
         self.assertEqual(task["state"], "failed")
         self.assertIn("样例模式每次最多导出 3 天", task["error"])
         self.assertIn("退出码 1", task["error"])
+        original = self.value("task.retry", {"task_id": task["id"]})
+        self.assertEqual(original, dict(tool_id="online-energy", action="run",
+                                       values=dict(start_date="2026-11-10", end_date="2026-11-14")))
 
 
 class SettingsTests(unittest.TestCase):

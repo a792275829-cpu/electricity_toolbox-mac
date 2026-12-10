@@ -24,6 +24,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE_DIR = SCRIPT_DIR.parent
 if str(WORKSPACE_DIR) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_DIR))
+from toolbox_shared.task_progress import report_progress
 from toolbox_shared.task_cancellation import cancellation_checkpoint
 from toolbox_shared.auth_loader import load_login_module, standalone_login
 from toolbox_shared.dates import parse_date_input
@@ -408,6 +409,7 @@ def collect_target_prices(
                         f"{target.key}：日前完整 {len(day_ahead)} 天、跳过 {day_missing} 天；"
                         f"实时完整 {len(real_time)} 天、跳过 {real_missing} 天。"
                     )
+                    report_progress(len(collected), len(targets))
                 auth.save_auth_state(context)
             finally:
                 context.close()

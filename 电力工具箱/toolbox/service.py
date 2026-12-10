@@ -11,6 +11,7 @@ from pathlib import Path
 
 from toolbox_shared.credentials import CredentialStore
 from toolbox_shared.redaction import redact
+from toolbox_shared.task_progress import PROGRESS_PREFIX
 from toolbox_shared.storage import data_path
 from toolbox_shared.wps_config import WRITE_CONFIRMATION
 from .runtime import ToolPaths, TaskRegistry, python_executable, utf8_environment
@@ -36,6 +37,7 @@ class ToolboxService:
         self._dropped = 0
         self._tasks = {}
         self._requests = {}
+        self._task_inputs = {}
         self._tools = {t["id"]: t for t in desktop_catalog(self.paths)}
 
     def collect_events(self):
@@ -51,13 +53,16 @@ class ToolboxService:
                     kind=event.kind.value, message=redact(event.message)[:16000], progress=event.progress))
 
     def snapshots(self):
-        return [dict(id=s.task_id, tool_id=self._tasks.get(s.task_id, ""), name=s.name,
+        return [dict(id=s.task_id, tool_id=self._tasks.get(s.task_id, ""), name=s.name, action=self._task_inputs.get(s.task_id, {}).get("action"),
                      state=s.state.value, cancellable=s.cancellable, message=redact(s.message),
                      created_at=s.created_at.isoformat(), started_at=s.started_at.isoformat() if s.started_at else None,
                      progress=s.progress,
                      result=s.result, error=redact(str(s.error)) if s.error else None,
                      error_detail=error_detail(s.error, tool_id=self._tasks.get(s.task_id, ""), stage="worker") if s.error else None)
                 for s in self.registry.snapshots()]
+
+    def task_finished(self, snapshot, action):
+        """Hook for hosts that deliver terminal-state events."""
 
     def start(self, params):
         with self._lock:
@@ -101,6 +106,13 @@ class ToolboxService:
                     nonlocal result, no_data, trace_size, failure_detail
                     if line.startswith(RESULT_PREFIX):
                         result = json.loads(line[len(RESULT_PREFIX):])
+                    elif line.startswith(PROGRESS_PREFIX):
+                        try:
+                            progress = float(line[len(PROGRESS_PREFIX):])
+                        except ValueError:
+                            return
+                        if 0 <= progress <= 1:
+                            emit(TaskEvent("", TaskEventKind.PROGRESS, progress=progress))
                     elif line.startswith(ERROR_PREFIX):
                         incoming = json.loads(line[len(ERROR_PREFIX):])
                         if not failure_detail or not failure_detail.get("login_kind"):
@@ -117,7 +129,8 @@ class ToolboxService:
                     ProcessRunner().run([python_executable(), "-u", "-B",
                         str(Path(__file__).resolve().parents[2] / "desktop/python/task_worker.py"), "--workspace", str(self.paths.workspace),
                         "--request", str(request_path)], cwd=self.paths.workspace,
-                        env=utf8_environment(), token=token, on_output=output, cooperative=cooperative)
+                        env={**utf8_environment(), "TOOLBOX_TASK_PROGRESS": "1"},
+                        token=token, on_output=output, cooperative=cooperative)
                     if result is None:
                         raise RuntimeError("业务进程未返回完成结果，请核对日志")
                     if no_data:
@@ -134,13 +147,20 @@ class ToolboxService:
                     raise
                 finally:
                     request_path.unlink(missing_ok=True)
+            def finished(snapshot):
+                request_path.unlink(missing_ok=True)
+                self.task_finished(snapshot, action)
+
             try:
                 task_id = self.registry.start_callable(self._tools[tool_id]["name"], worker, cooperative=cooperative,
-                    on_done=lambda _snapshot: request_path.unlink(missing_ok=True))
+                    on_done=finished)
             except BaseException:
                 request_path.unlink(missing_ok=True)
                 raise
             self._tasks[task_id] = tool_id
+            self._task_inputs[task_id] = dict(tool_id=tool_id, action=action, values={
+                field["key"]: p[field["key"]] for field in self._tools[tool_id]["fields"]
+            })
             self._requests[request_id] = (fingerprint, task_id)
             return task_id
 
@@ -216,6 +236,13 @@ class ToolboxService:
             return dict(values=public_values, confirmation=self.confirmation(tool, action, values))
         if method == "start":
             return self.start(params)
+        if method == "task.retry":
+            with self._lock:
+                task_id = params.get("task_id")
+                original = self._task_inputs.get(task_id)
+                if not original or self.registry.snapshot(task_id).state.value != "failed":
+                    raise ValueError("只能重试有原始参数的失败任务")
+                return original
         if method == "tasks":
             return self.snapshots()
         if method == "events":

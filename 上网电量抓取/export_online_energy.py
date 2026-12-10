@@ -30,6 +30,7 @@ from toolbox_shared import qingneng_login
 from toolbox_shared.browser_runtime import chromium_launch_options
 from toolbox_shared.auth_loader import wait_for_login
 from toolbox_shared.dates import normalize_date_input
+from toolbox_shared.task_progress import report_progress
 
 APP_ROOT = SCRIPT_DIR.parent if SCRIPT_DIR.name in {"scripts", "\u811a\u672c"} else SCRIPT_DIR
 BASE_URL = "https://xhxt.chng.com.cn"
@@ -706,6 +707,7 @@ def export_online_energy_range(start_date: str, end_date: str, config: Config) -
             path = save_excel(run_date, detail_rows, config.output_dir)
             paths.append(path)
             log(f"已保存：{path}")
+            report_progress(len(paths), len(dates))
     finally:
         rows.close()
     return paths

@@ -7,6 +7,7 @@ import math
 import subprocess
 from pathlib import Path
 
+from toolbox_shared.task_progress import report_progress
 from toolbox_shared.task_cancellation import EXIT_CANCELLED, cancellation_checkpoint
 from toolbox_shared.dates import normalize_date_input, parse_date_input
 from toolbox_shared.storage import data_path
@@ -305,9 +306,11 @@ def execute(paths, tool_id, action, p):
         output_dir = Path(p["output_dir"]).expanduser()
         output_dir.mkdir(parents=True, exist_ok=True)
         outputs = []
-        for source, output, _, _ in batch_reports(selected_files(p), output_dir):
+        sources = selected_files(p)
+        for source, output, _, _ in batch_reports(sources, output_dir):
             log(f"完成：{source.name} -> {output.name}")
             outputs.append(str(output))
+            report_progress(len(outputs), len(sources))
         return dict(outputs=outputs)
     if tool_id == "group-upload":
         from .upload_service import run_group_upload_with_staging

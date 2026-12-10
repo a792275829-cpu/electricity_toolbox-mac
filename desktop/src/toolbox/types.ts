@@ -4,6 +4,7 @@ export type Tool = {
   name: string;
   category: string;
   description?: string;
+  notes?: string;
   fields: {
     key: string;
     label: string;
@@ -17,6 +18,7 @@ export type Tool = {
 export type Task = {
   id: string;
   tool_id: string;
+  action?: string;
   name: string;
   state: string;
   cancellable: boolean;
@@ -61,8 +63,14 @@ export function wpsConnectionStatus(result: {
 
 export type EventBatch = {
   cursor: number;
+  pending?: number;
   truncated: boolean;
-  events: { task_id: string; kind: string; message: string }[];
+  events: {
+    task_id: string;
+    kind: string;
+    message: string;
+    progress?: number;
+  }[];
 };
 
 export const logLimitNotice = "较早日志已超出保留范围，以下为最近的记录。";

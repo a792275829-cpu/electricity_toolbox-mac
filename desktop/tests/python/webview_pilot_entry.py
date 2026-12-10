@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(ROOT / "电力工具箱"), str(ROOT / "desktop/python")]
 
 from toolbox.runtime import load_module
-from toolbox.service import ProcessRunner, RESULT_PREFIX
+from toolbox.service import ProcessRunner, PROGRESS_PREFIX, RESULT_PREFIX
 from toolbox_shared.storage import WORKSPACE_ROOT, data_path
 from service_bridge import DesktopService, serve
 
@@ -54,7 +54,7 @@ class FixtureService(DesktopService):
         if method in {"start", "prepare_task"}:
             if params.get("tool_id") != "online-energy" or params.get("action", "run") != "run":
                 raise ValueError("样例模式仅支持导出上网电量，不连接网站。")
-        elif method not in {"ping", "catalog", "tasks", "events", "cancel", "shutdown", "request_close"}:
+        elif method not in {"ping", "catalog", "tasks", "events", "task.retry", "cancel", "shutdown", "request_close"}:
             raise ValueError("样例模式不支持此操作。")
         return super().call(method, params)
 
@@ -90,6 +90,7 @@ def worker(request_path):
     output = output_directory() / uuid4().hex[:12]
     for step in range(12):
         print(f"样例数据准备 {step + 1}/12", flush=True)
+        print(f"{PROGRESS_PREFIX}{(step + 1) / 13}", flush=True)
         time.sleep(0.2)
     import openpyxl
     outputs = []

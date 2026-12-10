@@ -457,7 +457,8 @@ function DocumentEditor({
           {isOnlineSource ? (
             <>
               {row("source_url", "来源表格链接", "刷新来源工作表")}
-              {draft.source_doc_title && row("source_doc_title", "来源表格名称")}
+              {draft.source_doc_title &&
+                row("source_doc_title", "来源表格名称")}
             </>
           ) : (
             <div className="form-row">
@@ -669,6 +670,16 @@ export function WpsEditor({
       setCheckingAction("");
     }
   }
+  const recheck = useRef(() => {});
+  recheck.current = () => {
+    if (login.state === "logged_out" && !checkingAction && !busy)
+      void status("status");
+  };
+  useEffect(() => {
+    const onFocus = () => recheck.current();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
   async function apply(previewOnly = false) {
     if (!selection.length) {
       await message("请先选择配置，再预览或写入。", {
@@ -678,8 +689,7 @@ export function WpsEditor({
       return;
     }
     setOperationError("");
-    const session =
-      login.state === "logged_out" ? login : await status("status");
+    const session = await status("status");
     if (session.state !== "logged_in") {
       setConnectionOpen(true);
       await message(session.message, {

@@ -24,6 +24,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE_DIR = SCRIPT_DIR.parent
 if str(WORKSPACE_DIR) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_DIR))
+from toolbox_shared.task_progress import report_progress
 from toolbox_shared.task_cancellation import cancellation_checkpoint
 from toolbox_shared.auth_loader import load_login_module, standalone_login
 from toolbox_shared.dates import parse_date_input, select_dated_record
@@ -294,6 +295,7 @@ def collect_pairs(
                             day_ahead_date, day_payload, actual_payload
                         )
                     )
+                    report_progress(len(pairs), len(selected_dates))
                 auth.save_auth_state(context)
             finally:
                 context.close()

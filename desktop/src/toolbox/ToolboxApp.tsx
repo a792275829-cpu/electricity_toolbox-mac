@@ -7,6 +7,8 @@ import { Button, Check, Modal, choosePath, copyText } from "./controls";
 import { PageForms, TextField } from "./PageForms";
 import { WpsEditor } from "./WpsEditor";
 import { ManualMarket } from "./ManualMarket";
+import { Commands } from "./Commands";
+import { DailyWorkflow } from "./DailyWorkflow";
 import {
   terminal,
   taskLabels,
@@ -470,6 +472,7 @@ function LogConsole({
   cancellable,
   version,
   task,
+  manualLogin,
 }: {
   tool: Tool;
   text: string;
@@ -479,6 +482,7 @@ function LogConsole({
   cancellable: boolean;
   version: string;
   task?: Task;
+  manualLogin?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [inlineOpen, setInlineOpen] = useState(false);
@@ -532,6 +536,9 @@ function LogConsole({
               max={1}
               value={task.progress ?? undefined}
             />
+            {task.progress != null && (
+              <span>{Math.round(task.progress * 100)}%</span>
+            )}
             {started && (
               <span className="muted">
                 已用 {elapsed >= 60 ? `${Math.floor(elapsed / 60)} 分 ` : ""}
@@ -549,6 +556,9 @@ function LogConsole({
       {!busy && task?.state === "failed" && (
         <div className="error">
           <p role="alert">{task.error || "任务执行失败"}</p>
+          {manualLogin && needsManualLogin(task) && (
+            <Button run={manualLogin}>打开浏览器人工登录</Button>
+          )}
           {showLog && (
             <Button run={() => setExpanded(true)}>查看运行日志</Button>
           )}
@@ -675,7 +685,9 @@ function parseManualMarket(value: unknown): Values {
   if (typeof value !== "string" || !value) return {};
   try {
     const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
   } catch {
     return {};
   }
@@ -721,8 +733,13 @@ export function ToolboxApp({
     breakpoint.addEventListener("change", resize);
     return () => breakpoint.removeEventListener("change", resize);
   }, []);
-  const [selectedTask, setSelectedTask] = useState("");
   const [allTasks, setAllTasks] = useState(false);
+  const [hiddenTasks, setHiddenTasks] = useState<Set<string>>(() => new Set());
+  const [taskDetails, setTaskDetails] = useState("");
+  const [taskLogs, setTaskLogs] = useState<Record<string, string>>({});
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const [accountStatus, setAccountStatus] = useState("");
   const wpsSave = useRef(Promise.resolve());
   const [wps, setWps] = useState<Values | null>(null);
@@ -744,7 +761,11 @@ export function ToolboxApp({
   const waiters = useRef(
     new Map<
       string,
-      { promise: Promise<Task>; resolve: (task: Task) => void; reject: (error: Error) => void }
+      {
+        promise: Promise<Task>;
+        resolve: (task: Task) => void;
+        reject: (error: Error) => void;
+      }
     >(),
   );
   const disconnectedRef = useRef(backendDisconnected);
@@ -771,6 +792,20 @@ export function ToolboxApp({
       ...previous,
       [id]: appendLog(previous[id] ?? "", text),
     }));
+  const appendTaskLogs = (batch: EventBatch) => {
+    if (!batch.events.some((event) => event.kind === "log")) return;
+    setTaskLogs((previous) => {
+      const next = { ...previous };
+      for (const event of batch.events) {
+        if (event.kind === "log")
+          next[event.task_id] = appendLog(
+            next[event.task_id] ?? "",
+            event.message,
+          );
+      }
+      return next;
+    });
+  };
   useEffect(() => {
     void Promise.all([
       call<Bootstrap>("ui.bootstrap"),
@@ -821,6 +856,7 @@ export function ToolboxApp({
         setWps(config);
         cursor.current = batch.cursor;
         setLogs(restoreTaskLogs(history, batch));
+        appendTaskLogs(batch);
       })
       .catch((error) => setBootError(String(error)));
   }, [bootAttempt]);
@@ -829,9 +865,10 @@ export function ToolboxApp({
     const work = (async () => {
       const [history, batch] = await Promise.all([
         call<Task[]>("tasks"),
-        call<any>("events", { after: cursor.current }),
+        call<EventBatch>("events", { after: cursor.current }),
       ]);
       cursor.current = batch.cursor;
+      appendTaskLogs(batch);
       const previousTasks = new Map(
         tasksRef.current.map((task) => [task.id, task]),
       );
@@ -894,35 +931,40 @@ export function ToolboxApp({
     }
   }, []);
   const runningCount = tasks.filter((task) => !terminal(task)).length;
-  const polling =
-    !!boot &&
-    !backendDisconnected &&
-    (runningCount > 0 ||
-      Object.values(pending).some(Boolean) ||
-      !!updatePanel?.downloading ||
-      !!updatePanel?.installing ||
-      !!error);
   useEffect(() => {
-    if (!polling) return;
+    if (!boot || backendDisconnected) return;
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
       try {
-        await refresh();
-      } catch (error) {
-        if (!disposed) setError(`后台状态读取失败：${String(error)}`);
+        if (refreshFlight.current) await refreshFlight.current.catch(() => {});
+        if (!disposed) await refresh();
+      } catch (cause) {
+        if (!disposed) setError(`后台状态读取失败：${String(cause)}`);
       }
-      if (!disposed)
+    };
+    const subscribe = listen<{ kind: string }>(
+      "backend-event",
+      ({ payload }) => {
+        if (disposed || payload.kind !== "tasks-changed" || timer) return;
         timer = setTimeout(() => {
-          void poll();
-        }, 350);
-    }
-    void poll();
+          timer = undefined;
+          void read();
+        }, 100);
+      },
+    );
+    void subscribe.then(read).catch((cause) => {
+      if (!disposed) setError(`无法订阅后台任务：${String(cause)}`);
+    });
+    const onFocus = () => void read();
+    window.addEventListener("focus", onFocus);
     return () => {
       disposed = true;
       clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
+      void subscribe.then((dispose) => dispose()).catch(() => {});
     };
-  }, [polling, refresh]);
+  }, [boot, backendDisconnected, refresh]);
 
   function awaitTask(id: string): Promise<Task> {
     const task = tasksRef.current.find((item) => item.id === id);
@@ -945,10 +987,11 @@ export function ToolboxApp({
     action = "run",
     override: Values = {},
     wait = false,
+    replay?: { gate: string },
   ): Promise<any> {
     const tool = boot!.catalog.find((tool) => tool.id === toolId)!;
     const values = { ...formsRef.current[toolId], ...override };
-    if (toolId === current && page.current) {
+    if (!replay && toolId === current && page.current) {
       page.current
         .querySelectorAll<
           HTMLInputElement | HTMLSelectElement
@@ -972,7 +1015,12 @@ export function ToolboxApp({
       ]),
     );
     Object.assign(accepted, override);
-    if (toolId === "group-upload" && action === "run" && !values._selection) {
+    if (
+      !replay &&
+      toolId === "group-upload" &&
+      action === "run" &&
+      !values._selection
+    ) {
       if (page.current?.dataset.tool === toolId)
         setFormError({ field: "files", message: "请添加可识别的能销文件。" });
       return null;
@@ -997,7 +1045,7 @@ export function ToolboxApp({
         tool_id: toolId,
         action,
         values: accepted,
-        field_feedback: toolId !== "wps-writer",
+        field_feedback: !replay && toolId !== "wps-writer",
       });
       if (prepared.field_error) {
         if (page.current?.dataset.tool === toolId)
@@ -1015,9 +1063,12 @@ export function ToolboxApp({
         setRail(true);
         throw new Error("账号尚未保存，请在辅助面板填写账号和密码。");
       }
+      const confirmation = [replay?.gate, prepared.confirmation]
+        .filter(Boolean)
+        .join("\n\n");
       if (
-        prepared.confirmation &&
-        !(await ask(prepared.confirmation, {
+        confirmation &&
+        !(await ask(confirmation, {
           title: toolId === "wps-writer" ? "确认写入" : "确认操作",
           kind: "warning",
           ...(toolId === "wps-writer"
@@ -1036,10 +1087,11 @@ export function ToolboxApp({
         request_id: requests.current.get(toolId)!.id,
         confirmed: true,
       });
-      setForms((previous) => ({
-        ...previous,
-        [toolId]: { ...previous[toolId], ...prepared.values },
-      }));
+      if (!replay)
+        setForms((previous) => ({
+          ...previous,
+          [toolId]: { ...previous[toolId], ...prepared.values },
+        }));
       append(
         toolId,
         `[${stamp()}] ${tool.actions.find((item) => item.id === action)?.label ?? action}`,
@@ -1247,18 +1299,38 @@ export function ToolboxApp({
   const fetchUpdate = useCallback(() => {
     if (updateCheck.current) return updateCheck.current;
     const request = (async () => {
+      let dispose: (() => void) | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        let finish!: () => void;
+        const done = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        dispose = await listen<{ kind: string }>(
+          "backend-event",
+          ({ payload }) => {
+            if (
+              payload.kind === "update-available" ||
+              payload.kind === "update-error"
+            )
+              finish();
+          },
+        );
         await call("updates.check");
-        while (true) {
-          const status = await call<any>("updates.status");
-          if (!status.checking) {
-            if (!status.error) setAvailableUpdate(status.release);
-            return status.error ? { error: status.error } : status;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 500));
+        let status = await call<any>("updates.status");
+        if (status.checking) {
+          timer = setTimeout(finish, 30_000);
+          await done;
+          status = await call<any>("updates.status");
         }
+        if (status.checking) return { error: "更新检查超时，请稍后重试。" };
+        if (!status.error) setAvailableUpdate(status.release);
+        return status.error ? { error: status.error } : status;
       } catch (error) {
         return { error: String(error) };
+      } finally {
+        clearTimeout(timer);
+        dispose?.();
       }
     })();
     updateCheck.current = request;
@@ -1354,6 +1426,55 @@ export function ToolboxApp({
         .getElementById(`nav-${current}`)
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [boot, current]);
+  const hotkeys = useRef<(event: KeyboardEvent) => void>(() => {});
+  hotkeys.current = (event) => {
+    if (
+      !boot ||
+      !event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.repeat ||
+      event.isComposing ||
+      event.defaultPrevented
+    )
+      return;
+    if (document.querySelector("dialog[open]")) return;
+    if (["k", "Enter", "."].includes(event.key)) event.preventDefault();
+    if (event.key === "k") setCommandsOpen(true);
+    if (event.key === ".") setRail((visible) => !visible);
+    if (event.key === "Enter") {
+      const selector = "button[data-action].primary:not(:disabled)";
+      const focused = document.activeElement;
+      const primaryActions =
+        page.current?.querySelectorAll<HTMLButtonElement>(selector);
+      if (
+        focused instanceof HTMLButtonElement &&
+        focused.matches(selector) &&
+        page.current?.contains(focused)
+      ) {
+        focused.click();
+      } else if (primaryActions?.length === 1) {
+        primaryActions[0].click();
+      } else if (focused && page.current?.contains(focused)) {
+        focused
+          .closest(".tb-frame")
+          ?.querySelector<HTMLButtonElement>(selector)
+          ?.click();
+      }
+    }
+  };
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => hotkeys.current(event);
+    window.addEventListener("keydown", handler);
+    const menu = listen("toolbox-commands", () => {
+      if (!document.querySelector("dialog[open]")) setCommandsOpen(true);
+    });
+    return () => {
+      window.removeEventListener("keydown", handler);
+      void menu.then((dispose) => dispose()).catch(() => {});
+    };
+  }, []);
   if (!boot)
     return (
       <main className="tb-loading">
@@ -1400,7 +1521,58 @@ export function ToolboxApp({
   const recentTask = orderedTasks
     .filter((task) => task.tool_id === current && terminal(task))
     .at(-1);
-  const selectedRecord = tasks.find((task) => task.id === selectedTask);
+  const visibleTasks = orderedTasks
+    .filter((task) => !hiddenTasks.has(task.id))
+    .reverse();
+  const selectedRecord = tasks.find((task) => task.id === taskDetails);
+  const toolForRecord = boot.catalog.find(
+    (item) => item.id === selectedRecord?.tool_id,
+  );
+  async function retry(task: Task) {
+    try {
+      const original = await call<{
+        tool_id: string;
+        action: string;
+        values: Values;
+      }>("task.retry", { task_id: task.id });
+      const targets = Object.entries(original.values).flatMap(([key, value]) =>
+        (Array.isArray(value) ? value : [value]).filter(
+          (item) =>
+            typeof item === "string" &&
+            item.startsWith("/") &&
+            (!key.endsWith("_workbook") ||
+              original.values[key.replace("_workbook", "_selected")]),
+        ),
+      );
+      const id = await execute(
+        original.tool_id,
+        original.action,
+        original.values,
+        false,
+        {
+          gate: [
+            `重新运行「${task.name}」？将使用该次任务的原始参数。`,
+            ...targets,
+          ].join("\n"),
+        },
+      );
+      if (id) setTaskDetails(id);
+    } catch (cause) {
+      await message(String(cause), { title: "重试任务失败", kind: "error" });
+    }
+  }
+  async function manualLogin(toolId: string) {
+    setTaskDetails("");
+    if (toolId !== current) navigate(toolId);
+    try {
+      await execute(toolId, "login");
+    } catch (cause) {
+      await message(String(cause), {
+        title: "打开人工登录失败",
+        kind: "error",
+      });
+    }
+  }
   const busy =
     !!active ||
     !!pending[current] ||
@@ -1696,6 +1868,11 @@ export function ToolboxApp({
           task={active ?? recentTask}
           busy={!!active || !!pending[current]}
           cancellable={!!active?.cancellable && active.state !== "cancelling"}
+          manualLogin={
+            tool.actions.some((action) => action.id === "login")
+              ? () => void manualLogin(current)
+              : undefined
+          }
           cancel={() => {
             if (active) void cancel(active.id);
           }}
@@ -1711,27 +1888,24 @@ export function ToolboxApp({
       <aside id="toolbox-rail" className="toolbox-rail" hidden={!rail}>
         <section className="task-center">
           <h2>任务中心</h2>
-          {!tasks.length ? (
+          {!visibleTasks.length ? (
             <p className="empty-records">暂无运行记录</p>
           ) : (
             <>
               <ul className="task-list" aria-label="运行记录">
-                {(allTasks ? orderedTasks : orderedTasks.slice(-12)).map(
+                {(allTasks ? visibleTasks : visibleTasks.slice(0, 12)).map(
                   (task) => (
                     <li key={task.id} className="task-item">
                       <button
-                        aria-pressed={selectedTask === task.id}
-                        className={`${selectedTask === task.id ? "selected" : ""} ${task.state}`}
+                        aria-pressed={taskDetails === task.id}
+                        className={`${taskDetails === task.id ? "selected" : ""} ${task.state}`}
                         title={
                           task.tool_id
-                            ? `点击切换到「${task.name}」查看详情`
+                            ? `查看「${task.name}」本次运行`
                             : task.name
                         }
                         onClick={() => {
-                          setSelectedTask(task.id);
-                          if (task.tool_id && task.tool_id !== current) {
-                            navigate(task.tool_id);
-                          }
+                          setTaskDetails(task.id);
                         }}
                       >
                         {taskLabels[task.state]} · {task.name}
@@ -1751,29 +1925,29 @@ export function ToolboxApp({
                   ),
                 )}
               </ul>
-              {tasks.length > 12 && (
+              {visibleTasks.length > 12 && (
                 <Button run={() => setAllTasks(!allTasks)}>
                   {allTasks ? "仅看最近 12 条" : "查看全部"}
                 </Button>
               )}
             </>
           )}
-          <Button
-            className="quiet"
-            disabled={
-              !tasks.find(
-                (task) =>
-                  task.id === selectedTask &&
-                  !terminal(task) &&
-                  task.cancellable,
-              )
-            }
-            run={() => {
-              void cancel(selectedTask);
-            }}
-          >
-            {selectedRecord ? `取消：${selectedRecord.name}` : "取消选中任务"}
-          </Button>
+          {visibleTasks.some(terminal) && (
+            <Button
+              className="quiet"
+              run={() => {
+                setHiddenTasks(
+                  (previous) =>
+                    new Set([
+                      ...previous,
+                      ...visibleTasks.filter(terminal).map((task) => task.id),
+                    ]),
+                );
+              }}
+            >
+              清空已完成
+            </Button>
+          )}
         </section>
         <Credentials
           sample={sample}
@@ -1831,6 +2005,128 @@ export function ToolboxApp({
           </Button>
         )}
       </footer>
+      {commandsOpen && (
+        <Commands
+          onClose={() => setCommandsOpen(false)}
+          entries={[
+            {
+              id: "daily",
+              label: "每日工作流",
+              keywords: "串联 日清 复盘",
+              run: () => setDailyOpen(true),
+            },
+            {
+              id: "update",
+              label: "检查更新",
+              keywords: "版本",
+              run: () => void checkUpdates(),
+            },
+            {
+              id: "tasks",
+              label: "任务中心",
+              keywords: "历史 日志",
+              run: () => setRail(true),
+            },
+            ...(tool.description || tool.notes
+              ? [
+                  {
+                    id: "notes",
+                    label: `查看「${tool.name}」说明`,
+                    keywords: "口径 规则 帮助",
+                    run: () => setNotesOpen(true),
+                  },
+                ]
+              : []),
+            ...boot.catalog.map((item) => ({
+              id: item.id,
+              label: item.name,
+              keywords: item.id,
+              run: () => navigate(item.id),
+            })),
+          ]}
+        />
+      )}
+      {notesOpen && (
+        <Modal
+          title={`${tool.name} · 说明`}
+          onClose={() => setNotesOpen(false)}
+        >
+          {tool.description && <p>{tool.description}</p>}
+          {tool.notes && <p>{tool.notes}</p>}
+        </Modal>
+      )}
+      <DailyWorkflow
+        open={dailyOpen}
+        onClose={() => setDailyOpen(false)}
+        catalog={boot.catalog}
+        forms={forms}
+        tasks={tasks}
+        sample={sample}
+        execute={(id, action, input, gate) =>
+          execute(id, action, input, false, { gate })
+        }
+        awaitTask={awaitTask}
+      />
+      {selectedRecord && (
+        <Modal
+          title={`${selectedRecord.name} · 本次运行`}
+          onClose={() => setTaskDetails("")}
+          wide
+        >
+          <p>
+            {
+              toolForRecord?.actions.find(
+                (item) => item.id === selectedRecord.action,
+              )?.label
+            }{" "}
+            {taskLabels[selectedRecord.state]}{" "}
+            {selectedRecord.started_at &&
+              new Date(selectedRecord.started_at).toLocaleString("zh-CN")}
+          </p>
+          {selectedRecord.error && (
+            <p className="error" role="alert">
+              {selectedRecord.error}
+            </p>
+          )}
+          <TaskResults task={selectedRecord} />
+          {taskLogs[selectedRecord.id] && (
+            <pre className="record-log">{taskLogs[selectedRecord.id]}</pre>
+          )}
+          <div className="update-actions">
+            {needsManualLogin(selectedRecord) &&
+              boot.catalog
+                .find((item) => item.id === selectedRecord.tool_id)
+                ?.actions.some((action) => action.id === "login") && (
+                <Button run={() => void manualLogin(selectedRecord.tool_id)}>
+                  打开浏览器人工登录
+                </Button>
+              )}
+            {selectedRecord.state === "failed" && selectedRecord.tool_id && (
+              <Button
+                disabled={
+                  !!pending[selectedRecord.tool_id] ||
+                  tasks.some(
+                    (task) =>
+                      task.tool_id === selectedRecord.tool_id &&
+                      !terminal(task),
+                  )
+                }
+                run={() => void retry(selectedRecord)}
+              >
+                重试任务
+              </Button>
+            )}
+            {!terminal(selectedRecord) && selectedRecord.cancellable && (
+              <Button
+                disabled={selectedRecord.state === "cancelling"}
+                run={() => void cancel(selectedRecord.id)}
+              >
+                取消任务
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
       {manual && current === "market-report" && (
         <ManualMarket
           reportDate={values._report_date}

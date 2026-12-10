@@ -1,3 +1,4 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
@@ -139,7 +140,10 @@ export function PageForms(props: Props) {
   const [copiedPath, setCopiedPath] = useState({ field: "", text: "" });
   useEffect(() => {
     if (!copiedPath.text) return;
-    const timer = setTimeout(() => setCopiedPath({ field: "", text: "" }), 2500);
+    const timer = setTimeout(
+      () => setCopiedPath({ field: "", text: "" }),
+      2500,
+    );
     return () => clearTimeout(timer);
   }, [copiedPath]);
   useEffect(() => {
@@ -163,6 +167,7 @@ export function PageForms(props: Props) {
   const action = (label: string, run: () => void, field?: string) => (
     <Button
       key={label}
+      data-drop-field={field === "files" ? field : undefined}
       data-field={field}
       disabled={busy && !label.startsWith("打开")}
       run={run}
@@ -221,6 +226,110 @@ export function PageForms(props: Props) {
       />
     </div>
   );
+  async function applyPaths(
+    field: string,
+    paths: string[],
+    directory = false,
+    multiple = false,
+  ) {
+    const key = `${id}.${field}`;
+    if (id === "group-upload" && field === "files") {
+      const inspected = await call<Values>("ui.group.inspect", {
+        files: paths,
+      });
+      update(inspected);
+      if (inspected._selection)
+        await call("ui.dialog.remember", {
+          key,
+          paths: inspected.files,
+          path: paths[0],
+        });
+      return;
+    }
+    const value = multiple
+      ? [...new Set([...(v[field] ?? []), ...paths])]
+      : paths[0];
+    update({ [field]: value });
+    if (!directory && id !== "private-batch-upload")
+      await call("ui.dialog.remember", {
+        key,
+        path: paths[0],
+        ...(multiple ? { paths: value } : {}),
+      });
+    if (id === "daily-pdf-parser" && field === "pdf_path")
+      update({
+        output_path: await call<string>("ui.daily.output", {
+          path: paths[0],
+        }),
+      });
+    if (id === "market-report" && field === "day_report") reportDate(paths[0]);
+  }
+  const drop = useRef<(paths: string[], x: number, y: number) => void>(
+    () => {},
+  );
+  drop.current = (paths, x, y) => {
+    if (busy || !paths.length || document.querySelector("dialog[open]")) return;
+    const point = document.elementFromPoint(
+      x / devicePixelRatio,
+      y / devicePixelRatio,
+    );
+    const page = point?.closest("main[data-tool]");
+    if (page?.getAttribute("data-tool") !== id) return;
+    const target =
+      point?.closest<HTMLElement>("[data-drop-field]")?.dataset.dropField;
+    const fields = [...page.querySelectorAll<HTMLElement>("[data-drop-field]")]
+      .filter((node) => node.getClientRects().length > 0)
+      .map((node) => node.dataset.dropField!);
+    const compatible = tool.fields.filter(
+      (field) =>
+        fields.includes(field.key) &&
+        (!target || target === field.key) &&
+        ["file", "files"].includes(field.kind) &&
+        (field.kind === "files"
+          ? id !== "group-upload" || paths.length === 1
+          : paths.length === 1) &&
+        paths.every((path) =>
+          (field.key === "topology_path"
+            ? ["md", "json"]
+            : (field.extensions ?? ["xlsx", "xls"])
+          ).some((extension) => path.toLowerCase().endsWith(`.${extension}`)),
+        ),
+    );
+    if (compatible.length !== 1) {
+      if (fields.length)
+        void message("请将支持的文件直接拖到对应的文件选择项。", {
+          title: "选择文件",
+          kind: "warning",
+        });
+      return;
+    }
+    const field = compatible[0];
+    void applyPaths(
+      field.key,
+      paths,
+      false,
+      field.kind === "files" && id !== "group-upload",
+    ).catch((cause) =>
+      message(String(cause), { title: "选择文件失败", kind: "error" }),
+    );
+  };
+  useEffect(() => {
+    let active = true;
+    // The listener uses the current page and input state without resubscribing.
+    try {
+      const subscribe = getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (active && payload.type === "drop")
+          drop.current(payload.paths, payload.position.x, payload.position.y);
+      });
+      void subscribe.catch(() => {});
+      return () => {
+        active = false;
+        void subscribe.then((dispose) => dispose()).catch(() => {});
+      };
+    } catch {
+      return;
+    }
+  }, []);
   async function choose(
     field: string,
     directory = false,
@@ -242,41 +351,13 @@ export function PageForms(props: Props) {
         saveFile,
         directory || id === "private-batch-upload",
       );
-      if (selected) {
-        const paths = Array.isArray(selected) ? selected : [selected];
-        const key = `${id}.${field}`;
-        if (id === "group-upload" && field === "files") {
-          const inspected = await call<Values>("ui.group.inspect", {
-            files: paths,
-          });
-          update(inspected);
-          if (inspected._selection)
-            await call("ui.dialog.remember", {
-              key,
-              paths: inspected.files,
-              path: paths[0],
-            });
-          return;
-        }
-        const value = multiple
-          ? [...new Set([...(v[field] ?? []), ...paths])]
-          : paths[0];
-        update({ [field]: value });
-        if (!directory && id !== "private-batch-upload")
-          await call("ui.dialog.remember", {
-            key,
-            path: paths[0],
-            ...(multiple ? { paths: value } : {}),
-          });
-        if (id === "daily-pdf-parser" && field === "pdf_path")
-          update({
-            output_path: await call<string>("ui.daily.output", {
-              path: String(selected),
-            }),
-          });
-        if (id === "market-report" && field === "day_report")
-          reportDate(String(selected));
-      }
+      if (selected)
+        await applyPaths(
+          field,
+          Array.isArray(selected) ? selected : [selected],
+          directory,
+          multiple,
+        );
     } catch (error) {
       await message(String(error), { title: "选择文件失败", kind: "error" });
     }
@@ -290,7 +371,11 @@ export function PageForms(props: Props) {
     saveFile = false,
     detail?: string,
   ) => (
-    <div className="file-field" key={field}>
+    <div
+      className="file-field"
+      key={field}
+      data-drop-field={!directory && !saveFile ? field : undefined}
+    >
       <div className="form-row path-row">
         <label htmlFor={`field-${field}`}>{label}</label>
         <div className="file-value">
@@ -350,7 +435,7 @@ export function PageForms(props: Props) {
     </div>
   );
   const files = (title?: string) => (
-    <div className="file-list-container">
+    <div className="file-list-container" data-drop-field="files">
       {title && <div className="frame-caption">{title}</div>}
       <select
         multiple

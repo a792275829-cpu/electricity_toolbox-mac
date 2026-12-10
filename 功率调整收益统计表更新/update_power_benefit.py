@@ -28,6 +28,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 WORKSPACE = SCRIPT_DIR.parent
 if str(WORKSPACE) not in sys.path:
     sys.path.insert(0, str(WORKSPACE))
+from toolbox_shared.task_progress import report_progress
 from toolbox_shared.task_cancellation import cancellation_checkpoint
 from toolbox_shared.auth_loader import load_login_module
 from toolbox_shared.credentials import read_login_config
@@ -352,6 +353,7 @@ def collect_data(plans: tuple[WorkbookPlan, ...], *, headed: bool = False,
     raw = read_login_config(CONFIG_PATH, data_path(WORKSPACE / "上网电量抓取" / "config.json"))
     auth = load_auth_module()
     config = auth.Config(username=str(raw.get("username") or ""), password=str(raw.get("password") or ""))
+    total = sum(bool(plan.cells) for plan in plans)
     collected: dict[str, dict[date, dict[str, tuple[float, ...]]]] = {}
     with auth.AuthStateLock():
         with sync_playwright() as playwright:
@@ -415,6 +417,7 @@ def collect_data(plans: tuple[WorkbookPlan, ...], *, headed: bool = False,
                         if missing:
                             log(f"待发布/不完整，保留{'原值' if plan.station == '海风' else '空白'}：{plan.station} {day} {'、'.join(FIELDS[f] for f in FIELDS if f in missing)}")
                     collected[plan.station] = series
+                    report_progress(len(collected), total)
                 auth.save_auth_state(context)
             finally:
                 context.close()

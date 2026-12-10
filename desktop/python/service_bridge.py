@@ -18,7 +18,7 @@ from github_update import GitHubUpdater
 
 
 READ_ONLY_IO = frozenset({
-    "ui.local.sheets", "ui.diagnostics", "ui.group.inspect", "ui.daily.date",
+    "ui.local.sheets", "ui.diagnostics", "ui.group.inspect", "ui.daily.date", "ui.daily.context",
 })
 
 
@@ -32,6 +32,10 @@ class DesktopService(ToolboxService):
         self.update_checking = False
         self.update_error = None
         self.install_task = None
+
+    def task_finished(self, snapshot, action):
+        if action in {"run", "update", "predict"}:
+            self.emit(dict(event=dict(kind="task-finished", name=snapshot.name, state=snapshot.state.value)))
 
     def call(self, method, params):
         if method == "updates.reserve":
@@ -122,6 +126,26 @@ def serve(workspace):
             output.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
             output.flush()
     service = DesktopService(workspace, send)
+    wake = threading.Event()
+    stop_events = threading.Event()
+    service.registry.events.wake = wake.set
+
+    def push_task_changes():
+        while not stop_events.is_set():
+            wake.wait()
+            wake.clear()
+            if stop_events.is_set():
+                break
+            # Batch bursts of log lines and progress without polling when idle.
+            if stop_events.wait(0.06):
+                break
+            service.collect_events()
+            send(dict(event=dict(kind="tasks-changed")))
+            if service.registry.events.pending_count:
+                wake.set()
+
+    event_thread = threading.Thread(target=push_task_changes, daemon=True, name="toolbox-events")
+    event_thread.start()
     send(dict(event=dict(kind="service-ready", protocol=3)))
     def reply(request):
         try:
@@ -155,13 +179,15 @@ def serve(workspace):
                     reply(request)
             except Exception as exc:
                 send(dict(id=request.get("id") if isinstance(request, dict) else None, error=redact(str(exc))))
-            service.collect_events()
             if service.closed.is_set():
                 break
     # Parent disconnect never causes a write to be killed halfway through.
     while service.registry.has_running_tasks():
         service.registry.shutdown(timeout=0.2)
         service.collect_events()
+    stop_events.set()
+    wake.set()
+    event_thread.join()
     send(dict(event=dict(kind="service-closed")))
 
 

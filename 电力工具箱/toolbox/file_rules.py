@@ -3,6 +3,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+from toolbox_shared.dates import parse_date_input
 from toolbox_shared.clearing_files import clearing_file_date, find_workbook_for_day
 
 
@@ -52,3 +53,29 @@ def find_latest_energy_file_for_date(
     if not candidates:
         return None
     return max(candidates, key=lambda path: path.stat().st_mtime)
+
+
+def review_folder_for_day(day: date) -> Path:
+    review = day + timedelta(days=1)
+    return Path.home() / "Desktop/日常工作/复盘" / f"{review.month}-{review.day}"
+
+
+def daily_clearing_context(value, files, downloads_dir=None):
+    day = parse_date_input(str(value))
+    if not isinstance(files, dict) or any(key not in {"d", "d1", "d2"} for key in files):
+        raise ValueError("清分文件须对应 D、D-1 或 D-2")
+    dates = {key: day - timedelta(days=offset) for offset, key in enumerate(("d", "d1", "d2"))}
+    matched = {}
+    for key, target in dates.items():
+        explicit = files.get(key)
+        if explicit:
+            path = Path(explicit).expanduser().resolve()
+            if path.name.startswith("~$") or path.suffix.lower() != ".xlsx" or not path.is_file():
+                raise ValueError(f"{target}：请选择有效的清分 Excel")
+            if clearing_file_date(path) != target:
+                raise ValueError(f"{path.name}：文件名日期应为 {target}")
+        else:
+            path = find_workbook_for_day(target, downloads_dir)
+        matched[key] = str(path) if path else ""
+    return dict(dates={key: target.isoformat() for key, target in dates.items()},
+                files=matched, review_dir=str(review_folder_for_day(day)))

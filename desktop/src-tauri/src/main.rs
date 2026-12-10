@@ -11,10 +11,11 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, Submenu},
     tray::TrayIconBuilder,
     Emitter, Manager,
 };
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 fn webview_pilot() -> bool {
@@ -129,7 +130,10 @@ impl Backend {
             .env("TOOLBOX_PYTHON", &python)
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("TOOLBOX_CODE_ROOT", &root)
-            .env("TOOLBOX_APP_VERSION", app.package_info().version.to_string());
+            .env(
+                "TOOLBOX_APP_VERSION",
+                app.package_info().version.to_string(),
+            );
         if webview_fixture() {
             // Offline sample / pilot never touches live sites.
             command.env("TOOLBOX_WEBVIEW_PILOT_FIXTURE", "1");
@@ -182,7 +186,19 @@ impl Backend {
                             let _ = sender.send(value);
                         }
                     } else if let Some(event) = value.get("event") {
-                        let _ = handle.emit("backend-event", event);
+                        if event.get("kind").and_then(Value::as_str) == Some("task-finished") {
+                            if let (Some(name), Some(state)) =
+                                (event["name"].as_str(), event["state"].as_str())
+                            {
+                                let name = name.to_owned();
+                                let state = state.to_owned();
+                                let app = handle.clone();
+                                let _ = handle
+                                    .run_on_main_thread(move || notify_task(&app, &name, &state));
+                            }
+                        } else {
+                            let _ = handle.emit("backend-event", event);
+                        }
                     }
                 }
             }
@@ -218,7 +234,14 @@ impl Backend {
 
     fn is_disconnected(&self) -> bool {
         self.disconnected.load(Ordering::Acquire)
-            || self.child.lock().unwrap().try_wait().ok().flatten().is_some()
+            || self
+                .child
+                .lock()
+                .unwrap()
+                .try_wait()
+                .ok()
+                .flatten()
+                .is_some()
     }
 
     fn request(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -310,6 +333,28 @@ fn dispatch_action(app: &tauri::AppHandle, action: &'static str) {
     }
 }
 
+fn notify_task(app: &tauri::AppHandle, name: &str, state: &str) {
+    if webview_fixture()
+        || app
+            .get_webview_window("main")
+            .is_some_and(|window| window.is_focused().unwrap_or(true))
+    {
+        return;
+    }
+    let status = match state {
+        "succeeded" => "已完成",
+        "failed" => "执行失败",
+        "cancelled" => "已取消",
+        _ => return,
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title("电力工具箱")
+        .body(format!("{name} · {status}"))
+        .show();
+}
+
 #[tauri::command]
 fn webview_pilot_config() -> Value {
     json!({
@@ -321,7 +366,10 @@ fn webview_pilot_config() -> Value {
 
 #[tauri::command]
 fn backend_connected(state: tauri::State<'_, State>) -> bool {
-    state.backend.as_ref().is_ok_and(|backend| !backend.is_disconnected())
+    state
+        .backend
+        .as_ref()
+        .is_ok_and(|backend| !backend.is_disconnected())
 }
 
 #[tauri::command]
@@ -361,7 +409,9 @@ async fn webview_close(
         let mut launcher = Command::new("/bin/zsh");
         launcher
             .arg("-c")
-            .arg("while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; sleep 1; shift; exec \"$@\"")
+            .arg(
+                "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; sleep 1; shift; exec \"$@\"",
+            )
             .arg("toolbox-restart")
             .arg(std::process::id().to_string())
             .arg(root.join("00_启动/源码调试版.command"));
@@ -398,7 +448,10 @@ fn open_path(path: String, app: tauri::AppHandle) -> Result<(), String> {
         return Err("文件或目录不存在".into());
     }
     if !path.is_dir()
-        && !["xlsx", "pdf", "png", "docx", "html", "txt", "md", "json", "dmg"].contains(
+        && ![
+            "xlsx", "pdf", "png", "docx", "html", "txt", "md", "json", "dmg",
+        ]
+        .contains(
             &path
                 .extension()
                 .and_then(|x| x.to_str())
@@ -427,6 +480,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let backend = Backend::launch(app.handle());
             app.manage(State {
@@ -445,6 +499,12 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
+            let commands =
+                MenuItem::with_id(app, "commands", "查找工具或操作…", true, Some("Cmd+K"))?;
+            let tools = Submenu::with_items(app, "工具", true, &[&commands])?;
+            let main_menu = Menu::default(app.handle())?;
+            main_menu.append(&tools)?;
+            app.set_menu(main_menu)?;
             let open = MenuItem::with_id(app, "open", "打开工具箱", true, None::<&str>)?;
             let update = MenuItem::with_id(app, "update", "检查更新", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出工具箱", true, None::<&str>)?;
@@ -463,6 +523,11 @@ fn main() {
                 .build(app)?;
             show_main_window(app.handle());
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id.as_ref() == "commands" {
+                let _ = app.emit("toolbox-commands", ());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             backend_call,
