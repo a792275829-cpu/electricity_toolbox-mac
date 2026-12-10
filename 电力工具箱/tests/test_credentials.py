@@ -184,67 +184,6 @@ class ConsumerTests(unittest.TestCase):
                 self.assertFalse(auth.AUTH_LOCK_PATH.exists())
 
 
-class CredentialsPanelTests(unittest.TestCase):
-    def setUp(self):
-        self.root = tk.Tk()
-        self.root.withdraw()
-
-    def tearDown(self):
-        self.root.destroy()
-        gc.collect()
-
-    def test_prefill_autosave_visibility_and_reopen(self):
-        from toolbox.ui.credentials_panel import CredentialsPanel
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            store = accounts.CredentialStore(root)
-            store.save("original", "old-secret")
-            panel = CredentialsPanel(self.root, root, auto_verify=False)
-            panel.pack()
-            self.assertEqual(panel.username_var.get(), "original")
-            self.assertEqual(panel.password_var.get(), "old-secret")
-            self.assertNotEqual(panel.password_entry.cget("show"), "")
-            panel.show_password_var.set(True)
-            panel._toggle_password()
-            self.assertEqual(panel.password_entry.cget("show"), "")
-            panel.username_var.set("edited")
-            panel.password_var.set("new-secret")
-            self.root.after(1200, self.root.quit)
-            self.root.mainloop()
-            self.assertEqual(store.load()["username"], "edited")
-            self.assertEqual(store.load()["password"], "new-secret")
-            self.assertEqual(panel.status_var.get(), "已保存到本机 · 未验证")
-            self.assertFalse(panel.dirty)
-            panel.destroy()
-            reopened = CredentialsPanel(self.root, root, auto_verify=False)
-            self.assertEqual(reopened.password_var.get(), "new-secret")
-            reopened.destroy()
-
-    def test_app_places_account_below_tasks_without_clipping(self):
-        from toolbox.app import PAGE_NAMES, ToolboxApp
-
-        self.root.destroy()
-        with tempfile.TemporaryDirectory() as directory:
-            app = ToolboxApp(workspace=Path(directory), page_factories={name: lambda parent, _paths, _registry: tk.Frame(parent) for name in PAGE_NAMES}, lazy_pages=True)
-            self.root = app
-            app.update()
-            from tests.screen_layout import skip_if_window_does_not_fit
-            skip_if_window_does_not_fit(self, app)
-            panel = app.credentials_panel
-            self.assertEqual(panel.master, app.task_center.master)
-            self.assertLess(int(app.task_center.grid_info()["row"]), int(panel.grid_info()["row"]))
-            self.assertLess(int(panel.grid_info()["row"]), int(app.diagnostic_center.grid_info()["row"]))
-            self.assertGreater(app.task_center.listbox.winfo_height(), 20)
-            self.assertLessEqual(panel.winfo_rooty() + panel.winfo_height(), app.status_bar.winfo_rooty())
-            self.assertLessEqual(app.diagnostic_center.winfo_rooty() + app.diagnostic_center.winfo_height(), app.status_bar.winfo_rooty())
-            panel.username_var.set("last-edit")
-            panel.password_var.set("secret")
-            # Closing flushes complete pending input without a network check.
-            app._on_close()
-            self.assertEqual(accounts.CredentialStore(Path(directory)).load()["username"], "last-edit")
-            self.root = tk.Tk()
-            self.root.withdraw()
 
 
 if __name__ == "__main__":

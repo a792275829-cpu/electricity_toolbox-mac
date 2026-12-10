@@ -6,7 +6,6 @@ import os
 import sys
 import tempfile
 import time
-import tkinter as tk
 import unittest
 import unicodedata
 from contextlib import ExitStack, nullcontext
@@ -26,7 +25,6 @@ from gd_power_report.config import AppConfig
 from gd_power_report.company_clearing_xlsx import _strategy_lines
 from gd_power_report.legacy_concise_report import _split_strategy_profit
 from gd_power_report.report import _prepare_appendix_for_display
-from toolbox.market_report_page import MarketReportPage
 from toolbox.runtime import TaskRegistry, ToolPaths
 from toolbox import workflows
 
@@ -229,109 +227,6 @@ class ManualPipelineTests(unittest.TestCase):
         self.assertEqual((price["value"], price["comparison_value"], price["delta"]), (-5, 0, -5))
 
 
-class ManualUiTests(unittest.TestCase):
-    def setUp(self):
-        self.root = tk.Tk()
-        self.root.withdraw()
-        self.registry = TaskRegistry()
-        self.page = MarketReportPage(self.root, ToolPaths(ROOT), self.registry)
-        self.page.report_date.set(DAY.isoformat())
-
-    def tearDown(self):
-        if self.page.market_editor is not None and self.page.market_editor.winfo_exists():
-            self.page.market_editor.close()
-        self.page.destroy()
-        self.registry.terminate_all()
-        self.root.destroy()
-
-    def test_36_fields_delta_save_and_date_change_clears_dialog(self):
-        self.page.open_market_editor()
-        editor = self.page.market_editor
-        self.assertEqual(sum(len(pair) for p in editor.values.values() for pair in p.values()), 36)
-        editor.values["realtime"]["price"]["value"].set("-50")
-        editor.values["realtime"]["price"]["comparison"].set("0")
-        editor.refresh()
-        self.assertEqual(editor.deltas["realtime"]["price"].get(), "-50")
-        editor.save()
-        self.assertEqual(json.loads(self.page.manual_market.get())["realtime"]["price"],
-                         {"value": -50.0, "comparison": 0.0})
-        self.page.open_market_editor()
-        self.page.report_date.set("2026-10-16")
-        self.assertFalse(self.page.market_editor.winfo_exists())
-        self.assertEqual(self.page.manual_market.get(), "")
-
-    def test_ui_and_service_plan_forward_same_validated_values(self):
-        self.page.save_manual_market(complete_manual())
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            day = write_report_workbook(root / "分公司2026.10.15.xlsx", "新快报", "A6", DAY)
-            previous = write_report_workbook(root / "分公司2026.10.14.xlsx", "分公司", "A2", DAY - timedelta(days=1))
-            d2 = write_report_workbook(root / "分公司2026.10.13.xlsx", "新快报", "A6", DAY - timedelta(days=2))
-            for path, var in zip((day, previous, d2), (self.page.day_report, self.page.previous_report, self.page.d2_report)):
-                var.set(str(path.resolve()))
-            command = self.page.build_command()
-            values = {key: getattr(self.page, key).get() for key in (
-                "day_report", "previous_report", "d2_report", "manual_market")}
-            validated = workflows.validate(ToolPaths(ROOT), "market-report", "run", values)
-            service_command = workflows.plan(ToolPaths(ROOT), "market-report", "run", validated)[0][0]
-            self.assertEqual(command, service_command)
-            self.assertEqual(json.loads(command[command.index("--manual-market") + 1])["report_date"], DAY.isoformat())
-            from toolbox.ui_tasks import RemoteTaskRegistry
-            registry = RemoteTaskRegistry(None)
-            with mock.patch.object(registry, "execute_remote", return_value={}) as execute:
-                worker = registry.prepare_page_worker(self.page, "生成日报", command=command, process=True)
-                self.assertEqual(worker(None), 0)
-                self.assertEqual(json.loads(execute.call_args.args[2]["manual_market"]), complete_manual())
-
-    def wait_until(self, predicate, timeout=15):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            self.root.update()
-            if predicate():
-                return
-            time.sleep(0.02)
-        self.fail("等待报告日期识别超时")
-
-    def test_day_report_selection_fills_report_date_without_typing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            day = write_report_workbook(Path(directory) / "分公司2026.10.15.xlsx", "新快报", "A6", DAY)
-            self.page.report_date.set("")
-            self.page.read_report_date(day)
-            self.wait_until(lambda: self.page.report_date.get() == DAY.isoformat())
-            self.assertIn("已按", self.page.date_hint.cget("text"))
-
-    def test_replacing_day_report_rebinds_report_date_and_drops_manual_values(self):
-        with tempfile.TemporaryDirectory() as directory:
-            first = write_report_workbook(Path(directory) / "分公司2026.10.15.xlsx", "新快报", "A6", DAY)
-            second = write_report_workbook(Path(directory) / "分公司2026.10.16.xlsx", "新快报", "A6",
-                                           DAY + timedelta(days=1))
-            self.page.day_report.set(str(first.resolve()))
-            self.page.read_report_date(first)
-            self.wait_until(lambda: self.page.report_date.get() == DAY.isoformat())
-            self.page.save_manual_market(complete_manual())
-            self.page.day_report.set(str(second.resolve()))
-            self.page.read_report_date(second)
-            self.wait_until(lambda: self.page.report_date.get() == (DAY + timedelta(days=1)).isoformat())
-            self.assertEqual(self.page.manual_market.get(), "")
-
-    def test_unreadable_day_report_reports_date_error_instead_of_guessing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            day = Path(directory) / "分公司2026.10.15.xlsx"
-            day.touch()
-            for name in ("previous.xlsx", "d2.xlsx"):
-                (Path(directory) / name).touch()
-            for path, var in zip((day, Path(directory) / "previous.xlsx", Path(directory) / "d2.xlsx"),
-                                 (self.page.day_report, self.page.previous_report, self.page.d2_report)):
-                var.set(str(path))
-            self.page.report_date.set("")
-            self.page.read_report_date(day)
-            self.wait_until(lambda: "失败" in self.page.date_hint.cget("text"))
-            self.assertEqual(self.page.report_date.get(), "")
-            with mock.patch("toolbox.market_report_page.messagebox.showerror") as showerror, \
-                    mock.patch.object(self.page, "run_process") as run:
-                self.page.start_report()
-            self.assertIn("识别", showerror.call_args.args[1])
-            run.assert_not_called()
 
 
 

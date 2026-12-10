@@ -151,17 +151,36 @@ export function ManualMarket({
   ).length;
   return (
     <Modal title="手动填写数据" wide onClose={() => void close()}>
-      <div className="tb-tabs" role="tablist">
+      <div className="tb-tabs" role="tablist" aria-label="市场时段">
         {[
           ["day_ahead", "日前市场"],
           ["realtime", "实时市场"],
-        ].map(([key, name]) => (
+        ].map(([key, name], index, tabs) => (
           <button
             key={key}
             id={`market-tab-${key}`}
             role="tab"
             aria-selected={period === key}
+            aria-controls={`market-panel-${key}`}
+            tabIndex={period === key ? 0 : -1}
             disabled={saving}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+                return;
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? tabs.length - 1
+                    : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
+                      tabs.length;
+              const nextKey = tabs[next][0];
+              revision.current++;
+              setData(readManual());
+              setPeriod(nextKey);
+              document.getElementById(`market-tab-${nextKey}`)?.focus();
+            }}
             onClick={() => {
               revision.current++;
               setData(readManual());
@@ -172,7 +191,13 @@ export function ManualMarket({
           </button>
         ))}
       </div>
-      <div className="manual-market" ref={inputs}>
+      <div
+        id={`market-panel-${period}`}
+        role="tabpanel"
+        aria-labelledby={`market-tab-${period}`}
+        className="manual-market"
+        ref={inputs}
+      >
         {fieldsError && (
           <div role="alert">
             {fieldsError}
@@ -202,43 +227,47 @@ export function ManualMarket({
             已补录 {filled} / {fields.length} 项
           </p>
         )}
-        <table
-          key={period}
-          aria-label={period === "day_ahead" ? "日前市场数据" : "实时市场数据"}
-        >
-          <thead>
-            <tr>
-              {["指标", "当前值", "对比值", "增减（自动）"].map((label) => (
-                <th key={label}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {fields.map((field) => (
-              <tr key={field.key}>
-                <td>
-                  {field.name}（{field.unit}）
-                </td>
-                {["value", "comparison"].map((type) => (
-                  <td key={type}>
-                    <input
-                      id={`market-${period}-${field.key}-${type}`}
-                      data-market-key={field.key}
-                      data-market-type={type}
-                      aria-label={`${field.name}${type === "value" ? "当前值" : "对比值"}`}
-                      value={data[period]?.[field.key]?.[type] ?? ""}
-                      disabled={saving}
-                      onInput={change}
-                    />
-                  </td>
+        <div className="table-scroll">
+          <table
+            key={period}
+            aria-label={period === "day_ahead" ? "日前市场数据" : "实时市场数据"}
+          >
+            <thead>
+              <tr>
+                {["指标", "当前值", "对比值", "增减（自动）"].map((label) => (
+                  <th key={label} scope="col">
+                    {label}
+                  </th>
                 ))}
-                <td>
-                  {formatMarketDelta(preview?.deltas?.[period]?.[field.key])}
-                </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {fields.map((field) => (
+                <tr key={field.key}>
+                  <td>
+                    {field.name}（{field.unit}）
+                  </td>
+                  {["value", "comparison"].map((type) => (
+                    <td key={type}>
+                      <input
+                        id={`market-${period}-${field.key}-${type}`}
+                        data-market-key={field.key}
+                        data-market-type={type}
+                        aria-label={`${field.name}${type === "value" ? "当前值" : "对比值"}`}
+                        value={data[period]?.[field.key]?.[type] ?? ""}
+                        disabled={saving}
+                        onInput={change}
+                      />
+                    </td>
+                  ))}
+                  <td>
+                    {formatMarketDelta(preview?.deltas?.[period]?.[field.key])}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <Button
           disabled={saving || !filled}
           run={() => {

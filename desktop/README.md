@@ -1,18 +1,16 @@
 # Tauri 桌面版
 
-桌面版分为三层：原版 Tk 界面、Rust/Tauri 应用管理、独立 Python 业务服务。Tauri 负责单实例、系统托盘、进程生命周期和请求转发；原界面通过服务执行任务，正式模式的 React 保留启动故障提示；完整 WebView / React 源码版见下文。当前仅维护 Apple 芯片 Mac（macOS 14+），不包含 Intel Mac。
+桌面版分为两层：Tauri + WebView / React 主界面（覆盖 16 个业务页面、任务中心、账号管理、运行诊断、日志、手动市场补录与 WPS 配置器）以及独立 Python 业务服务（`service_bridge.py` + `ToolboxService`）。Tauri 负责单实例、系统托盘、窗口生命周期和 JSON-lines 通信，耗时业务在独立工作进程中执行。当前仅维护 Apple 芯片 Mac（macOS 14+），不包含 Intel Mac。
 
-正式版主界面仍由 Tk 实现：原来的布局、控件、字体主题、日期选择、文件对话框、快捷键、任务取消、账号保存、日志、WPS 配置表格和弹窗，都由原版代码执行。Mac 发行包固定携带 Tcl/Tk 8.6.18，与本机原版一致，避免 Tk 9 的字体／缩放差异。启动和重新打开时后台检查 GitHub 正式版，发现新版在“电力工作台”下显示红色 `new`。点击可查看更新说明，点击“开始更新”后自动执行后续流程，可在下载阶段取消；优先下载增量补丁，在临时副本中还原并校验完整应用，再生成安装镜像。补丁不适用时自动下载完整 DMG。镜像准备完成后自动只读挂载并校验应用，正常退出工具箱，由独立进程运行镜像安装器并重新打开新版；无需手动操作。右下角更新入口已移除，Mac 菜单栏图标仍保留手动检查。侧栏仅展示业务模块，启动默认进入“导出上网电量”。现有 Tk 启动器保留。
-
-三层的接口、生命周期和验证说明见 [架构说明](docs/architecture.md)。外壳通过 `LSUIElement` 和后台激活策略保持隐藏，只有原生界面显示工具箱 Dock 图标。分层不等于单进程：空闲时有应用管理、界面和业务服务三个进程，耗时业务按需启动工作进程。
+启动和重新打开时后台检查 GitHub 正式版，发现新版在左侧栏显示「有新版本」入口，底栏版本号与系统托盘菜单支持手动检查。点击「开始更新」后优先下载增量补丁，在临时副本中还原并校验完整应用，再生成安装镜像自动安装并重启；补丁不适用时自动回退完整 DMG。
 
 ## 日常维护
 
-日常界面调试使用 [源码调试版](#webview--react-源码调试版)，直接运行当前工作副本及根目录 `.venv`。涉及 Tauri 生命周期时，双击 `00_启动/Tauri开发版.command`，使用原 Tk 界面和 Tauri 外壳。修改共用的 Rust 价格后端后，先执行 `.venv/bin/python native/price-xlsx/build.py`。
+日常界面调试使用 `00_启动/源码调试版.command`（或 `00_启动/电力工具箱.command`），直接运行当前工作副本及根目录 `.venv`。涉及 Tauri 生命周期或离线样例验收时，可运行 `00_启动/源码调试版.command --webview-ui-sample`。修改共用的 Rust 价格后端后，先执行 `.venv/bin/python native/price-xlsx/build.py`。
 
 禁止把调试源码复制到正式版用户目录的 `app/` 或已安装 `.app`。正式版提示“检测到本地源码修改”时，按[启动故障恢复约定](docs/startup-recovery.md)备份并恢复发行源码；该文档同时记录后续恢复入口的改进要求。
 
-首次开发需要 Node 22、Rust stable 和 Xcode Command Line Tools。启动器会按需通过 `setup_macos.command` 初始化根目录 `.venv`，通过 `npm ci` 安装前端依赖，再运行 `npm run dev` 编译 Tauri 外壳并启动应用。修改已加载的 Python 服务后重启应用，脚本任务在下一次运行时读取业务脚本源码。Tk 源码入口 `00_启动/电力工具箱.command` 可直接打开原界面。
+首次开发需要 Node 22、Rust stable 和 Xcode Command Line Tools。启动器会按需通过 `setup_macos.command` 初始化根目录 `.venv`，通过 `npm ci` 安装前端依赖，再运行 `npm run dev` 编译 Tauri 外壳并启动应用。修改已加载的 Python 服务后重启应用，脚本任务在下一次运行时读取业务脚本源码。
 
 接收电脑安装发行包即可使用，内置 Python 3.11.15、Node 22.18.0（随 Playwright 轮子）、Playwright 1.55.0 和 Chromium。浏览器登录和网站取数仍需要网络。
 

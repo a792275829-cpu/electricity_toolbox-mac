@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import sys
 import tempfile
-import tkinter as tk
 import unittest
 from datetime import date
 from pathlib import Path
@@ -19,7 +18,6 @@ import run_daily_pdf_parser as pipeline
 from gd_pdf_tool import uploader
 from gd_pdf_tool.excel_writer import write_quote_excel
 from gd_pdf_tool.parser import QuoteRow
-from toolbox.daily_pdf_page import DailyPdfParserPage
 from toolbox.runtime import TaskRegistry, ToolPaths
 
 
@@ -220,38 +218,3 @@ class DailyPdfUploadResponseTests(unittest.TestCase):
         self.assertEqual({}, self.listeners)
 
 
-class DailyPdfUploadPageTests(unittest.TestCase):
-    def test_all_modes_use_safe_cancellation(self):
-        root = tk.Tk(); root.withdraw()
-        self.addCleanup(root.destroy)
-        page = DailyPdfParserPage(root, ToolPaths(ROOT), TaskRegistry())
-        with tempfile.TemporaryDirectory() as folder:
-            source, output = Path(folder) / 'source.pdf', Path(folder) / 'output.xlsx'
-            source.write_bytes(b'pdf'); output.write_bytes(b'xlsx')
-            page.pdf_path.set(str(source)); page.output_path.set(str(output))
-            for mode in ('both', 'upload', 'parse'):
-                page.mode.set(mode)
-                with mock.patch.object(page, 'run_process') as run, mock.patch('toolbox.daily_pdf_page.messagebox.askyesno', return_value=True):
-                    page.start_parse()
-                self.assertTrue(run.call_args.kwargs['cooperative'])
-        page.destroy()
-
-    def test_page_defaults_to_both_and_builds_correct_mode_argument(self):
-        try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(str(exc))
-        root.withdraw()
-        try:
-            page = DailyPdfParserPage(root, ToolPaths(ROOT), TaskRegistry())
-            root.update_idletasks()
-            self.assertEqual("both", page.mode.get())
-            self.assertEqual("解析并上传", page.run_button["text"])
-            command = page.build_command(Path("source.pdf"), Path("result.xlsx"))
-            self.assertEqual(["--mode", "both"], command[-2:])
-            page.mode.set("upload")
-            self.assertEqual("上传已有文件", page.run_button["text"])
-            self.assertEqual("upload", page.build_command(Path("source.pdf"), Path("result.xlsx"))[-1])
-            page.destroy()
-        finally:
-            root.destroy()

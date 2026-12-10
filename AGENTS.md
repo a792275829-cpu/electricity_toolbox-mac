@@ -12,7 +12,7 @@
 
 ## 仓库与改动边界
 
-- 本仓库是多个 Python/Tk 工具加少量 Node 工具的 macOS 工作区，不当作单一 Python 包处理。公共逻辑只写在 `toolbox_shared/` 包内，根目录不再放实现模块；调用方统一 `from toolbox_shared.<模块> import ...`，包内按 `__file__` 推导工作区路径用 `toolbox_shared.storage.WORKSPACE_ROOT`，模块身份与旧脚本适配规则见 `tooling/README.md` 的「业务与模块边界」。
+- 本仓库是 Tauri WebView/React 桌面端加多个 Python 业务工具与少量 Node 工具的 macOS 工作区（已移除 Tk 界面，不再维护 Tk），不当作单一 Python 包处理。公共逻辑只写在 `toolbox_shared/` 包内，根目录不再放实现模块；调用方统一 `from toolbox_shared.<模块> import ...`，包内按 `__file__` 推导工作区路径用 `toolbox_shared.storage.WORKSPACE_ROOT`，模块身份与旧脚本适配规则见 `tooling/README.md` 的「业务与模块边界」。
 - 修改前运行 `git status --short`，记录并保留用户已有改动；只编辑当前任务所需的文件，不清理、不覆盖、不顺带格式化无关文件。
 - 生成物、登录态、浏览器 profile、真实配置和本地缓存不得加入版本控制。
 - 根目录存在 `.codegraph/` 时，定位代码先用 `codegraph explore "<问题或符号>"`，更新索引用 `codegraph sync .`，不要重新初始化。

@@ -49,7 +49,7 @@ class DesktopTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(module.build_support.exportable(Path(name)))
         self.assertTrue(module.build_support.exportable(Path("packaging/tauri/requirements-macos.lock")))
-        for name in ("native_bridge.py", "github_update.py", "update_ui.py"):
+        for name in ("service_bridge.py", "github_update.py", "auto_install.py"):
             self.assertTrue(module.runtime_source(Path("desktop/python") / name))
         self.assertTrue(module.runtime_source(Path("500kV断面分析/data/500kv_node_positions.json")))
         self.assertFalse(module.runtime_source(Path("电力工具箱/tests/test_toolbox.py")))

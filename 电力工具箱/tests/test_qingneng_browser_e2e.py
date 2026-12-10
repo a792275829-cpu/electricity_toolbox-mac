@@ -42,64 +42,7 @@ class BrowserLoginIntegrationTests(unittest.TestCase):
             worker.join(timeout=5)
         gc.collect()
 
-    def test_account_panel_startup_verifies_via_real_requests_without_saving_session(self):
-        import tkinter as tk
-        import time
-        from toolbox.ui.credentials_panel import CredentialsPanel
-        store = credentials.CredentialStore(self.folder)
-        store.save("fixture", "fixture-secret")
-        before = store.path.read_bytes()
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            with mock.patch("toolbox.ui.credentials_panel.verify_credentials",
-                            side_effect=lambda username, password, **kwargs: verify_credentials(username, password, base_url=self.url, **kwargs)):
-                panel = CredentialsPanel(root, self.folder)
-                deadline = time.monotonic() + 10
-                ticks = []
-                root.after(100, lambda: ticks.append(True))
-                while panel.status_kind != "valid" and time.monotonic() < deadline:
-                    root.update()
-                    time.sleep(0.01)
-                self.assertTrue(ticks)
-                self.assertEqual(panel.status_kind, "valid", panel.status_var.get())
-                self.assertEqual(str(panel.status_label.cget("foreground")), panel.STATUS_COLORS["valid"])
-                self.assertEqual(store.path.read_bytes(), before)
-                self.assertEqual(list(self.folder.rglob("auth_state.json")), [])
-                self.assertEqual(list(self.folder.rglob("*.lock")), [])
-                self.assertEqual(self.posts, 1)
-                self.assertEqual(self.pages, 0)
-                self._close_panel(root, panel)
-        finally:
-            root.destroy()
-            gc.collect()
 
-    def test_account_panel_autosaves_then_verifies_without_session_or_locks(self):
-        import tkinter as tk
-        import time
-        from toolbox.ui.credentials_panel import CredentialsPanel
-        root = tk.Tk()
-        root.withdraw()
-        try:
-            with mock.patch("toolbox.ui.credentials_panel.verify_credentials",
-                            side_effect=lambda username, password, **kwargs: verify_credentials(username, password, base_url=self.url, **kwargs)):
-                panel = CredentialsPanel(root, self.folder)
-                panel.username_var.set("fixture")
-                panel.password_var.set("fixture-secret")
-                deadline = time.monotonic() + 10
-                while panel.status_kind != "valid" and time.monotonic() < deadline:
-                    root.update()
-                    time.sleep(0.01)
-                self.assertEqual(panel.status_kind, "valid", panel.status_var.get())
-                self.assertEqual(credentials.CredentialStore(self.folder).load()["username"], "fixture")
-                self.assertEqual(self.posts, 1)
-                self.assertEqual(self.pages, 0)
-                self.assertEqual(list(self.folder.rglob("auth_state.json")), [])
-                self.assertEqual(list(self.folder.rglob("*.lock")), [])
-                self._close_panel(root, panel)
-        finally:
-            root.destroy()
-            gc.collect()
 
     def setUp(self):
         self.posts = 0

@@ -46,15 +46,10 @@ class WebViewLaunchModeTests(unittest.TestCase):
         self.assertEqual(values['WEBVIEW_PILOT_FIXTURE'],'0')
         self.assert_data_root(values, 'webview-ui-sample')
 
-    def test_tk_verification_tools_remain_available(self):
-        for flag, path in (
-            ('--ui-reference', 'desktop/python/source_debug.py'),
-            ('--accessibility-probe', 'tooling/accessibility_probe.py'),
-        ):
-            with self.subTest(flag=flag):
-                values = self.smoke(flag)
-                self.assertEqual(Path(values['DEBUG_PYTHON_ENTRY']).resolve(), ROOT / path)
-                self.assertNotIn('WEBVIEW_UI_MODE', values)
+    def test_main_launcher_uses_webview_ui(self):
+        values = self.smoke(entry='电力工具箱.command')
+        self.assertEqual(values['WEBVIEW_UI_MODE'], 'live')
+        self.assertEqual(values['WEBVIEW_UI_SAMPLE'], '0')
 
     def test_pilot_does_not_inherit_full_ui(self):
         values=self.smoke('--webview-pilot', entry='Tauri开发版.command')

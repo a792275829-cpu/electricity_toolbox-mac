@@ -13,12 +13,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "电力工具箱 · 启动故障",
-        "visible": false,
-        "width": 680,
-        "height": 480,
-        "minWidth": 520,
-        "minHeight": 360
+        "title": "电力工具箱",
+        "visible": true,
+        "width": 1440,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 600
       }
     ],
     "security": {

@@ -49,6 +49,10 @@ export function TextField({
   readOnly = false,
   list,
   errorId,
+  placeholder,
+  min,
+  max,
+  step,
 }: {
   field: string;
   value: any;
@@ -60,6 +64,10 @@ export function TextField({
   readOnly?: boolean;
   list?: string;
   errorId?: string;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  step?: number;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -76,6 +84,10 @@ export function TextField({
       aria-describedby={errorId}
       type={type}
       defaultValue={value ?? ""}
+      placeholder={placeholder}
+      min={min}
+      max={max}
+      step={step}
       onInput={(event) => onChange(event.currentTarget.value)}
       onBlur={onBlur && ((event) => onBlur(event.currentTarget.value))}
       disabled={disabled}
@@ -137,6 +149,7 @@ type Props = {
   values: Values;
   setValues: (patch: Values) => void;
   busy: boolean;
+  matching?: boolean;
   run: (action?: string) => void;
   openOutput: () => void;
   autoMatch: () => void;
@@ -171,6 +184,11 @@ export function PageForms(props: Props) {
   const pdfPath = id === "daily-pdf-parser" ? String(v.pdf_path ?? "") : "";
   const [pdfDate, setPdfDate] = useState({ path: "", date: "" });
   const [copiedPath, setCopiedPath] = useState({ field: "", text: "" });
+  useEffect(() => {
+    if (!copiedPath.text) return;
+    const timer = setTimeout(() => setCopiedPath({ field: "", text: "" }), 2500);
+    return () => clearTimeout(timer);
+  }, [copiedPath]);
   useEffect(() => {
     if (!pdfPath) return;
     let ignored = false;
@@ -340,18 +358,12 @@ export function PageForms(props: Props) {
       <div className="form-row path-row">
         <label htmlFor={`field-${field}`}>{label}</label>
         <div className="file-value">
-          <details>
-            <summary title={String(v[field] ?? "")}>
-              {v[field]
-                ? fileName(String(v[field]))
-                : directory
-                  ? "未选择目录"
-                  : "未选择文件"}
-            </summary>
+          <div className="file-input-group">
             <TextField
               field={field}
               label={label}
               value={v[field]}
+              placeholder={directory ? "未选择目录" : "未选择文件"}
               onChange={(value) => {
                 update({ [field]: value });
                 if (field === "day_report") update({ _report_date: "" });
@@ -363,25 +375,22 @@ export function PageForms(props: Props) {
               }
             />
             {v[field] && (
-              <div className="path-copy">
-                <Button
-                  run={() => {
-                    void copyText(String(v[field])).then(
-                      () => setCopiedPath({ field, text: "路径已复制" }),
-                      () => setCopiedPath({ field, text: "路径复制失败" }),
-                    );
-                  }}
-                >
-                  复制路径
-                </Button>
-                {copiedPath.field === field && (
-                  <span className="muted" role="status">
-                    {copiedPath.text}
-                  </span>
-                )}
-              </div>
+              <Button
+                className="quiet"
+                title="复制完整路径"
+                run={() => {
+                  void copyText(String(v[field])).then(
+                    () => setCopiedPath({ field, text: "路径已复制" }),
+                    () => setCopiedPath({ field, text: "复制失败" }),
+                  );
+                }}
+              >
+                {copiedPath.field === field && copiedPath.text
+                  ? copiedPath.text
+                  : "复制"}
+              </Button>
             )}
-          </details>
+          </div>
           {detail && <p className="muted file-context">{detail}</p>}
         </div>
         <Button
@@ -656,6 +665,8 @@ export function PageForms(props: Props) {
               field="training_months"
               label="滚动训练月数"
               type="number"
+              min={0}
+              step={1}
               value={v.training_months}
               onChange={(value) => update({ training_months: value })}
             />
@@ -666,6 +677,9 @@ export function PageForms(props: Props) {
               field="forecast_days"
               label="预测天数"
               type="number"
+              min={1}
+              max={15}
+              step={1}
               value={v.forecast_days}
               onChange={(value) => update({ forecast_days: value })}
             />
@@ -803,7 +817,11 @@ export function PageForms(props: Props) {
           section ? "添加电价文件" : "添加文件",
           () => void choose("files", false, true, ["xlsx"]),
         )}
-        {!section && action("自动匹配D和D-2", autoMatch)}
+        {!section && (
+          <Button disabled={busy || props.matching} run={autoMatch}>
+            {props.matching ? "匹配中…" : "自动匹配D和D-2"}
+          </Button>
+        )}
         {!!selectedFiles.length && action("移除选中", remove)}
         {!!selectedFiles.length && action("清空列表", () => updateFiles([]))}
       </div>
@@ -882,7 +900,7 @@ export function PageForms(props: Props) {
       <>
         {market ? (
           <div className="form-row">
-            <label>报告日期</label>
+            <label htmlFor="field-_report_date">报告日期</label>
             <TextField
               field="_report_date"
               label="报告日期"
@@ -909,7 +927,9 @@ export function PageForms(props: Props) {
         ) : (
           <>
             <div className="page-actions">
-              {action("按日期自动匹配 Excel", autoMatch)}
+              <Button disabled={busy || props.matching} run={autoMatch}>
+                {props.matching ? "匹配中…" : "按日期自动匹配 Excel"}
+              </Button>
             </div>
             {reportInputs.map(([field, name, shift]) => {
               const file = v._report_match?.[field];
@@ -933,13 +953,13 @@ export function PageForms(props: Props) {
                 field,
                 name,
                 false,
-                "浏览",
+                "选择文件",
                 undefined,
                 false,
                 [date, state].filter(Boolean).join(" · "),
               );
             })}
-            {path("template_report", "Word 模板（可选）", false, "浏览", [
+            {path("template_report", "Word 模板（可选）", false, "选择文件", [
               "docx",
             ])}
           </>

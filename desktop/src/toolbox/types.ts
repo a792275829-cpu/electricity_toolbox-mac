@@ -3,6 +3,7 @@ export type Tool = {
   id: string;
   name: string;
   category: string;
+  description?: string;
   fields: {
     key: string;
     label: string;

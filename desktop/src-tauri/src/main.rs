@@ -21,14 +21,12 @@ fn webview_pilot() -> bool {
     cfg!(debug_assertions) && std::env::var("TOOLBOX_WEBVIEW_PILOT").as_deref() == Ok("1")
 }
 
-fn webview_replica() -> bool {
-    cfg!(debug_assertions) && std::env::var("TOOLBOX_WEBVIEW_UI").as_deref() == Ok("1")
+fn webview_sample() -> bool {
+    cfg!(debug_assertions) && std::env::var("TOOLBOX_WEBVIEW_UI_SAMPLE").as_deref() == Ok("1")
 }
 
-fn webview_host() -> bool { webview_pilot() || webview_replica() }
-
 fn webview_fixture() -> bool {
-    webview_pilot() || (webview_replica() && std::env::var("TOOLBOX_WEBVIEW_UI_SAMPLE").as_deref() == Ok("1"))
+    webview_pilot() || webview_sample()
 }
 
 struct Backend {
@@ -39,7 +37,7 @@ struct Backend {
 }
 
 impl Backend {
-    fn launch(app: &tauri::AppHandle, ui: bool, upstream: Option<Arc<Backend>>) -> Result<Arc<Self>, String> {
+    fn launch(app: &tauri::AppHandle) -> Result<Arc<Self>, String> {
         let resources = app
             .path()
             .resource_dir()
@@ -72,19 +70,24 @@ impl Backend {
         };
         let runtime = resources.join("runtime");
         let bundled = runtime.join("python/bin/python3");
-        let python = if webview_host() {
-            root.join(".venv/bin/python")
+        let python = if cfg!(debug_assertions) {
+            let venv = root.join(".venv/bin/python");
+            if venv.is_file() {
+                venv
+            } else if bundled.is_file() {
+                bundled
+            } else {
+                venv
+            }
         } else if bundled.is_file() {
             bundled
-        } else if cfg!(debug_assertions) {
-            root.join(".venv/bin/python")
         } else {
             return Err("内置 Python 不完整，请重新安装完整发行版。".into());
         };
         if !python.is_file() {
             return Err("Python 环境未初始化，请先运行 setup_macos.command。".into());
         }
-        if managed && !ui {
+        if managed {
             let mut setup = Command::new(&python);
             setup
                 .args(["-I", "-B"])
@@ -96,7 +99,7 @@ impl Backend {
             if !output.status.success() {
                 return Err(String::from_utf8_lossy(&output.stderr).to_string());
             }
-        } else if use_data_home && !ui {
+        } else if use_data_home {
             let mut setup = Command::new(&python);
             setup
                 .args(["-B"])
@@ -107,15 +110,12 @@ impl Backend {
                 return Err(String::from_utf8_lossy(&output.stderr).to_string());
             }
         }
-        let gui_python = runtime.join("python/电力工具箱.app/Contents/MacOS/电力工具箱");
-        let native_bundle = ui && cfg!(target_os = "macos") && gui_python.is_file();
-        let mut command = Command::new(if native_bundle { &gui_python } else { &python });
-        let entry = root.join(if ui { "desktop/python/native_bridge.py" } else { "desktop/python/service_bridge.py" });
-        let entry = if !ui && webview_fixture() {
+        let mut command = Command::new(&python);
+        let entry = if webview_fixture() {
             root.join("desktop/tests/python/webview_pilot_entry.py")
-        } else { entry };
-        #[cfg(debug_assertions)]
-        let entry = if ui { std::env::var_os("TOOLBOX_UI_TEST_ENTRY").map(PathBuf::from).unwrap_or(entry) } else { entry };
+        } else {
+            root.join("desktop/python/service_bridge.py")
+        };
         command
             .args(["-u", "-B"])
             .arg(entry)
@@ -130,15 +130,17 @@ impl Backend {
             .env("TOOLBOX_CODE_ROOT", &root)
             .env("TOOLBOX_APP_VERSION", app.package_info().version.to_string());
         if webview_fixture() {
-            // This pilot has no live-site mode, even when started manually.
+            // Offline sample / pilot never touches live sites.
             command.env("TOOLBOX_WEBVIEW_PILOT_FIXTURE", "1");
         }
         if let Ok(executable) = std::env::current_exe() {
-            if let Some(bundle) = executable.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")) {
+            if let Some(bundle) = executable
+                .ancestors()
+                .find(|p| p.extension().is_some_and(|x| x == "app"))
+            {
                 command.env("TOOLBOX_APP_BUNDLE", bundle);
             }
         }
-        if ui { command.arg("--remote-business"); }
         command
             .env_remove("PYTHONHOME")
             .env_remove("PYTHONPATH")
@@ -148,70 +150,50 @@ impl Backend {
         if use_data_home {
             command.env("TOOLBOX_DATA_ROOT", app_home.join("data"));
         }
-        if native_bundle {
-            command.env("PYTHONHOME", runtime.join("python"))
-                .env("__CFBundleIdentifier", "com.electricity.toolbox.native");
-        }
         if runtime.is_dir() {
             command
                 .env("TOOLBOX_PORTABLE", "1")
                 .env("PLAYWRIGHT_BROWSERS_PATH", runtime.join("ms-playwright"));
-            // Packaged runtimes fall back to the Node build inside the Playwright
-            // wheel, so the separately staged tree is optional.
             let node = runtime.join("node/bin/node");
             if node.is_file() {
                 command.env("TOOLBOX_NODE", node);
-            }
-            let tcl = runtime.join("python/lib/tcl8.6");
-            if tcl.is_dir() {
-                command
-                    .env("TCL_LIBRARY", tcl)
-                    .env("TK_LIBRARY", runtime.join("python/lib/tk8.6"));
             }
         }
         let mut child = command
             .spawn()
             .map_err(|e| format!("无法启动 Python：{e}"))?;
-        let input = Arc::new(Mutex::new(child.stdin.take().ok_or("Python stdin unavailable")?));
+        let input = Arc::new(Mutex::new(
+            child.stdin.take().ok_or("Python stdin unavailable")?,
+        ));
         let output = child.stdout.take().ok_or("Python stdout unavailable")?;
         let errors = child.stderr.take().ok_or("Python stderr unavailable")?;
         let pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let responses = Arc::clone(&pending);
         let handle = app.clone();
-        let reply_input = input.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
                 if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                    if let (Some(rpc), Some(service)) = (value.get("rpc"), upstream.as_ref()) {
-                        let rpc = rpc.clone();
-                        let service = service.clone();
-                        let input = reply_input.clone();
-                        std::thread::spawn(move || {
-                            let result = service.request(rpc["method"].as_str().unwrap_or(""), rpc["params"].clone());
-                            let reply = match result {
-                                Ok(value) => json!({"rpc_reply": rpc["id"], "result": value}),
-                                Err(error) => json!({"rpc_reply": rpc["id"], "error": error}),
-                            };
-                            let _ = input.lock().unwrap().write_all((reply.to_string() + "\n").as_bytes());
-                        });
-                    } else if let Some(id) = value.get("id").and_then(Value::as_u64) {
+                    if let Some(id) = value.get("id").and_then(Value::as_u64) {
                         if let Some(sender) = responses.lock().unwrap().remove(&id) {
                             let _ = sender.send(value);
                         }
                     } else if let Some(event) = value.get("event") {
                         let _ = handle.emit("backend-event", event);
-                        if ui && event["kind"] == "native-closed" {
-                            finish_after_ui(&handle);
-                        }
                     }
                 }
             }
             responses.lock().unwrap().clear();
-            if ui { finish_after_ui(&handle); }
-            else if !handle.try_state::<State>().map(|s| s.native_closed.load(Ordering::Acquire)).unwrap_or(false) {
-                let _ = handle.emit("backend-error", "业务后台已退出。请核对输出后重新启动；写入和上传不会自动重试。");
-                show_updater(&handle);
+            if !handle
+                .try_state::<State>()
+                .map(|s| s.closed.load(Ordering::Acquire))
+                .unwrap_or(false)
+            {
+                let _ = handle.emit(
+                    "backend-error",
+                    "业务后台已退出。请核对输出后重新启动；写入和上传不会自动重试。",
+                );
+                show_main_window(&handle);
             }
         });
         let handle = app.clone();
@@ -262,29 +244,45 @@ impl Backend {
 
 struct State {
     backend: Result<Arc<Backend>, String>,
-    ui: Result<Arc<Backend>, String>,
-    native_closed: AtomicBool,
+    closed: AtomicBool,
 }
 
-fn show_updater(app: &tauri::AppHandle) {
+fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
     }
 }
 
-fn finish_after_ui(app: &tauri::AppHandle) {
-    let Some(state) = app.try_state::<State>() else { return; };
-    if state.native_closed.swap(true, Ordering::AcqRel) { return; }
+fn shutdown_and_exit(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<State>() else {
+        app.exit(0);
+        return;
+    };
+    if state.closed.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let backend = state.backend.clone();
     let handle = app.clone();
     std::thread::spawn(move || {
         if let Ok(backend) = backend {
-            // A crashed UI must not interrupt a business write. The service
+            // A closing window must not interrupt a business write. The service
             // refuses shutdown until non-interruptible tasks have completed.
             loop {
-                if backend.request("shutdown", json!({"cancel": true})).is_ok() { break; }
-                if backend.child.lock().unwrap().try_wait().ok().flatten().is_some() { break; }
+                if backend.request("shutdown", json!({"cancel": true})).is_ok() {
+                    break;
+                }
+                if backend
+                    .child
+                    .lock()
+                    .unwrap()
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .is_some()
+                {
+                    break;
+                }
                 std::thread::sleep(Duration::from_millis(250));
             }
         }
@@ -292,56 +290,61 @@ fn finish_after_ui(app: &tauri::AppHandle) {
     });
 }
 
-fn request_native(app: &tauri::AppHandle, method: &'static str) {
-    if webview_host() {
-        match method {
-            "activate" => show_updater(app),
-            "request_close" | "installer_close" => {
-                if webview_replica() { let _ = app.emit("toolbox-close-requested", ()); }
-                else { finish_after_ui(app); }
-            }
-            _ => {}
+fn dispatch_action(app: &tauri::AppHandle, action: &'static str) {
+    match action {
+        "activate" => show_main_window(app),
+        "check_updates" => {
+            show_main_window(app);
+            let _ = app.emit("toolbox-check-updates", ());
         }
-        return;
+        "request_close" | "installer_close" => {
+            if webview_pilot() {
+                shutdown_and_exit(app);
+            } else {
+                let _ = app.emit("toolbox-close-requested", ());
+            }
+        }
+        _ => {}
     }
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        if let Some(state) = handle.try_state::<State>() {
-            let result = state.ui.clone().and_then(|ui| ui.request(method, json!({})));
-            if let Err(error) = result {
-                let ui_stopped = state.ui.as_ref().map(|ui|
-                    ui.child.lock().unwrap().try_wait().ok().flatten().is_some()
-                ).unwrap_or(true);
-                if ui_stopped && (method == "request_close" || method == "installer_close") {
-                    finish_after_ui(&handle);
-                    return;
-                }
-                let _ = handle.emit("backend-error", error);
-                show_updater(&handle);
-            }
-        }
-    });
 }
 
 #[tauri::command]
-fn webview_pilot_config() -> Option<Value> {
-    webview_host().then(|| json!({"fixture": webview_fixture(), "replica": webview_replica()}))
+fn webview_pilot_config() -> Value {
+    json!({
+        "fixture": webview_fixture(),
+        "replica": !webview_pilot(),
+        "dev": cfg!(debug_assertions),
+    })
 }
 
 #[tauri::command]
-async fn webview_close(app: tauri::AppHandle, cancel: bool, restart: Option<bool>) -> Result<(), String> {
-    if !webview_replica() { return Err("当前不是 WebView 界面".into()); }
-    let backend = app.state::<State>().backend.clone()?;
-    tauri::async_runtime::spawn_blocking(move || backend.request("shutdown", json!({"cancel":cancel})))
-        .await.map_err(|error| error.to_string())??;
-    app.state::<State>().native_closed.store(true, Ordering::Release);
-    if restart.unwrap_or(false) {
+async fn webview_close(
+    app: tauri::AppHandle,
+    cancel: bool,
+    restart: Option<bool>,
+) -> Result<(), String> {
+    if let Ok(backend) = app.state::<State>().backend.clone() {
+        tauri::async_runtime::spawn_blocking(move || {
+            backend.request("shutdown", json!({"cancel": cancel}))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+    }
+    app.state::<State>().closed.store(true, Ordering::Release);
+    if restart.unwrap_or(false) && cfg!(debug_assertions) {
         // Restart the development launcher as well: Tauri CLI tears down Vite
         // when its child exits, so app.restart() would reopen a blank WebView.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
         std::fs::create_dir_all(root.join("logs")).map_err(|e| e.to_string())?;
-        let log = std::fs::OpenOptions::new().create(true).append(true)
-            .open(root.join("logs/webview-restart.log")).map_err(|e| e.to_string())?;
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join("logs/webview-restart.log"))
+            .map_err(|e| e.to_string())?;
         let mut launcher = Command::new("/bin/zsh");
         launcher
             .arg("-c")
@@ -353,19 +356,13 @@ async fn webview_close(app: tauri::AppHandle, cancel: bool, restart: Option<bool
             launcher.arg("--webview-ui-sample");
         }
         launcher
-            .stdin(Stdio::null()).stdout(log.try_clone().map_err(|e|e.to_string())?).stderr(log)
-            .spawn().map_err(|e| e.to_string())?;
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().map_err(|e| e.to_string())?)
+            .stderr(log)
+            .spawn()
+            .map_err(|e| e.to_string())?;
     }
     app.exit(0);
-    Ok(())
-}
-
-#[tauri::command]
-async fn native_activate(app: tauri::AppHandle) -> Result<(), String> {
-    let ui = app.state::<State>().ui.clone()?;
-    tauri::async_runtime::spawn_blocking(move || ui.request("activate", json!({})))
-        .await.map_err(|e| e.to_string())??;
-    if let Some(window) = app.get_webview_window("main") { let _ = window.hide(); }
     Ok(())
 }
 
@@ -408,48 +405,33 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if args.iter().any(|arg| arg == "--show-updater") {
-                request_native(app, "check_updates");
+                dispatch_action(app, "check_updates");
             } else if args.iter().any(|arg| arg == "--quit") {
-                request_native(app, "installer_close");
+                dispatch_action(app, "installer_close");
             } else {
-                request_native(app, "activate");
+                dispatch_action(app, "activate");
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let backend = Backend::launch(app.handle(), false, None);
-            let ui = if webview_host() {
-                Err("WebView 试验使用业务服务，不启动 Tk 界面。".into())
-            } else {
-                match &backend {
-                    Ok(service) => Backend::launch(app.handle(), true, Some(service.clone())),
-                    Err(error) => Err(error.clone()),
-                }
-            };
-            let failed = backend.is_err() || (!webview_host() && ui.is_err());
+            let backend = Backend::launch(app.handle());
             app.manage(State {
                 backend,
-                ui,
-                native_closed: AtomicBool::new(false),
+                closed: AtomicBool::new(false),
             });
-            if webview_host() {
-                if webview_replica() {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.set_title(if webview_fixture() {
-                            "电力工具箱 · WebView 离线样例"
-                        } else {
-                            "电力工具箱 · 源码调试版"
-                        });
-                    }
-                }
-                #[cfg(target_os = "macos")]
-                app.set_activation_policy(tauri::ActivationPolicy::Regular);
-                show_updater(app.handle());
-                return Ok(());
+            if let Some(window) = app.get_webview_window("main") {
+                let title = if webview_sample() {
+                    "电力工具箱 · WebView 离线样例"
+                } else if cfg!(debug_assertions) && !webview_pilot() {
+                    "电力工具箱 · 源码调试版"
+                } else {
+                    "电力工具箱"
+                };
+                let _ = window.set_title(title);
             }
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_activation_policy(tauri::ActivationPolicy::Regular);
             let open = MenuItem::with_id(app, "open", "打开工具箱", true, None::<&str>)?;
             let update = MenuItem::with_id(app, "update", "检查更新", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出工具箱", true, None::<&str>)?;
@@ -460,32 +442,25 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => request_native(app, "activate"),
-                    "update" => {
-                        request_native(app, "check_updates");
-                    }
-                    "quit" => request_native(app, "request_close"),
+                    "open" => dispatch_action(app, "activate"),
+                    "update" => dispatch_action(app, "check_updates"),
+                    "quit" => dispatch_action(app, "request_close"),
                     _ => {}
                 })
                 .build(app)?;
-            if failed {
-                show_updater(app.handle());
-            }
+            show_main_window(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             backend_call,
             open_path,
             webview_pilot_config,
-            webview_close,
-            native_activate
+            webview_close
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                if webview_replica() { let _ = window.app_handle().emit("toolbox-close-requested", ()); }
-                else if webview_pilot() { finish_after_ui(window.app_handle()); }
-                else { let _ = window.hide(); }
+                dispatch_action(window.app_handle(), "request_close");
             }
         })
         .build(tauri::generate_context!())
@@ -493,26 +468,24 @@ fn main() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if matches!(&event, tauri::RunEvent::Ready) {
-                let _ = app.set_activation_policy(if webview_host() { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory });
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
             }
             if let Some(state) = app.try_state::<State>() {
-                if let Ok(backend) = &state.backend {
-                    match event {
-                        #[cfg(target_os = "macos")]
-                        tauri::RunEvent::Reopen { .. } => request_native(app, "activate"),
-                        tauri::RunEvent::ExitRequested { api, .. } => {
-                            if !state.native_closed.load(Ordering::Acquire) {
-                                api.prevent_exit();
-                                request_native(app, "request_close");
-                            }
+                match event {
+                    #[cfg(target_os = "macos")]
+                    tauri::RunEvent::Reopen { .. } => dispatch_action(app, "activate"),
+                    tauri::RunEvent::ExitRequested { api, .. } => {
+                        if !state.closed.load(Ordering::Acquire) {
+                            api.prevent_exit();
+                            dispatch_action(app, "request_close");
                         }
-                        tauri::RunEvent::Exit => {
-                            // Normal shutdown is acknowledged by the business
-                            // layer before the host exits. Do not kill writes.
+                    }
+                    tauri::RunEvent::Exit => {
+                        if let Ok(backend) = &state.backend {
                             let _ = backend.child.lock().unwrap().try_wait();
                         }
-                        _ => {}
                     }
+                    _ => {}
                 }
             }
         });

@@ -267,10 +267,20 @@ function Diagnostics() {
   const [selected, setSelected] = useState(0);
   const [copyStatus, setCopyStatus] = useState("");
   const [fileReport, setFileReport] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!copyStatus) return;
+    const timer = setTimeout(() => setCopyStatus(""), 2500);
+    return () => clearTimeout(timer);
+  }, [copyStatus]);
   async function refresh() {
     setSelected(0);
+    setRefreshing(true);
     try {
-      setReport(await call("ui.diagnostics"));
+      const next = await call<any>("ui.diagnostics");
+      setReport(next);
+      if (next?.errors || next?.warnings) setExpanded(true);
     } catch (error) {
       setReport({
         errors: 1,
@@ -279,105 +289,128 @@ function Diagnostics() {
         summary: String(error),
         issues: [],
       });
+      setExpanded(true);
+    } finally {
+      setRefreshing(false);
     }
   }
   useEffect(() => {
     void refresh();
   }, []);
+  const healthLabel = !report
+    ? "正在检查…"
+    : report.errors
+      ? `× 发现 ${report.errors} 项异常`
+      : report.warnings
+        ? `! 环境可用，有 ${report.warnings} 项提醒`
+        : "✓ 环境正常";
+  const healthKind = !report
+    ? ""
+    : report.errors
+      ? "error"
+      : report.warnings
+        ? "warning"
+        : "ok";
   return (
     <section className="diagnostic-panel">
-      <div className="rail-header">
-        <h2>运行诊断</h2>
-        <Button
-          run={() => {
-            void refresh();
-          }}
-        >
-          重新检查
-        </Button>
-      </div>
-      <p className="diagnostic-health">
-        {!report
-          ? "正在检查…"
-          : report.errors
-            ? `× 发现 ${report.errors} 项异常`
-            : report.warnings
-              ? `! 环境可用，有 ${report.warnings} 项提醒`
-              : "✓ 未发现问题"}
-      </p>
-      <p className="muted">
-        {report?.warnings || report?.errors
-          ? `${report.warnings} 提醒 · ${report.errors} 异常  ·  ${report.time}`
-          : `检查于 ${report?.time ?? ""}`}
-      </p>
-      {report?.summary && (
-        <details>
-          <summary>完整诊断报告</summary>
-          <pre className="diagnostic-summary">{report.summary}</pre>
-        </details>
-      )}
-      {!!report?.issues.length && (
-        <>
-          <select
-            size={Math.min(3, report.issues.length)}
-            aria-label="诊断检查项"
-            value={selected}
-            onChange={(event) => setSelected(Number(event.target.value))}
-          >
-            {report.issues.map((issue: any, index: number) => (
-              <option key={index} value={index}>
-                {issue.status === "error" ? "×" : "!"} {issue.name}
-              </option>
-            ))}
-          </select>
-          <p className="muted">{report.issues[selected]?.detail}</p>
-        </>
-      )}
-      <div className="rail-two-buttons">
-        <Button
-          run={() => {
-            void choosePath("diagnostics", "", [
-              "xlsx",
-              "xls",
-              "pdf",
-              "docx",
-              "json",
-              "md",
-              "txt",
-            ])
-              .then(async (path) => {
-                if (path) {
-                  const result = await call<any>("ui.diagnostics", { path });
-                  setFileReport(result.summary);
-                }
-              })
-              .catch((error) => setFileReport(String(error)));
-          }}
-        >
-          检查文件…
-        </Button>
-        <Button
-          run={() => {
-            if (report)
-              void copyText(report.summary).then(
-                () => setCopyStatus("诊断报告已复制"),
-                () => setCopyStatus("诊断报告复制失败"),
-              );
-          }}
-        >
-          复制报告
-        </Button>
-      </div>
-      {copyStatus && (
-        <p className="muted" role="status">
-          {copyStatus}
-        </p>
-      )}
-      {fileReport && (
-        <pre className="diagnostic-summary" role="status">
-          {fileReport}
-        </pre>
-      )}
+      <details
+        open={expanded}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary className="diagnostic-trigger">
+          <span className="diagnostic-title">运行诊断</span>
+          <span className={`diagnostic-badge ${healthKind}`}>
+            {healthLabel}
+          </span>
+        </summary>
+        <div className="diagnostic-body">
+          <div className="rail-header">
+            <p className="muted">
+              {report?.warnings || report?.errors
+                ? `${report.warnings} 提醒 · ${report.errors} 异常 · ${report.time}`
+                : `检查于 ${report?.time ?? ""}`}
+            </p>
+            <Button
+              disabled={refreshing}
+              run={() => {
+                void refresh();
+              }}
+            >
+              {refreshing ? "检查中…" : "重新检查"}
+            </Button>
+          </div>
+          {report?.summary && (
+            <details className="diagnostic-full">
+              <summary>完整诊断报告</summary>
+              <pre className="diagnostic-summary">{report.summary}</pre>
+            </details>
+          )}
+          {!!report?.issues.length && (
+            <>
+              <select
+                size={Math.min(3, report.issues.length)}
+                aria-label="诊断检查项"
+                value={selected}
+                onChange={(event) => setSelected(Number(event.target.value))}
+              >
+                {report.issues.map((issue: any, index: number) => (
+                  <option key={index} value={index}>
+                    {issue.status === "error" ? "×" : "!"} {issue.name}
+                  </option>
+                ))}
+              </select>
+              <p className="muted">{report.issues[selected]?.detail}</p>
+            </>
+          )}
+          <div className="rail-two-buttons">
+            <Button
+              run={() => {
+                void choosePath("diagnostics", "", [
+                  "xlsx",
+                  "xls",
+                  "pdf",
+                  "docx",
+                  "json",
+                  "md",
+                  "txt",
+                ])
+                  .then(async (path) => {
+                    if (path) {
+                      const result = await call<any>("ui.diagnostics", {
+                        path,
+                      });
+                      setFileReport(result.summary);
+                    }
+                  })
+                  .catch((error) => setFileReport(String(error)));
+              }}
+            >
+              检查文件…
+            </Button>
+            <Button
+              run={() => {
+                if (report)
+                  void copyText(report.summary).then(
+                    () => setCopyStatus("诊断报告已复制"),
+                    () => setCopyStatus("诊断报告复制失败"),
+                  );
+              }}
+            >
+              复制报告
+            </Button>
+          </div>
+          {copyStatus && (
+            <p className="muted" role="status">
+              {copyStatus}
+            </p>
+          )}
+          {fileReport && (
+            <pre className="diagnostic-summary" role="status">
+              {fileReport}
+            </pre>
+          )}
+        </div>
+      </details>
     </section>
   );
 }
@@ -446,9 +479,20 @@ function LogConsole({
   task?: Task;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [inlineOpen, setInlineOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [now, setNow] = useState(Date.now);
+  const inlineLogRef = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (!copyStatus) return;
+    const timer = setTimeout(() => setCopyStatus(""), 2500);
+    return () => clearTimeout(timer);
+  }, [copyStatus]);
+  useEffect(() => {
+    if (inlineOpen && inlineLogRef.current)
+      inlineLogRef.current.scrollTop = inlineLogRef.current.scrollHeight;
+  }, [inlineOpen, text]);
   useEffect(() => {
     if (!busy || !task?.started_at) return;
     setNow(Date.now());
@@ -530,15 +574,30 @@ function LogConsole({
           复制错误
         </Button>
         <Button
+          aria-expanded={inlineOpen}
+          run={() => setInlineOpen((open) => !open)}
+        >
+          {inlineOpen ? "收起日志" : "展开日志"}
+        </Button>
+        <Button
           run={() => {
             setCopyStatus("");
             setExpanded(true);
           }}
         >
-          展开
+          查找/导出
         </Button>
       </div>
-      {!expanded && copyStatus && <p role="status">{copyStatus}</p>}
+      {inlineOpen && (
+        <pre ref={inlineLogRef} className="inline-log" tabIndex={0}>
+          {text.trim() ? contents : "暂无运行日志"}
+        </pre>
+      )}
+      {!expanded && copyStatus && (
+        <p className="muted" role="status">
+          {copyStatus}
+        </p>
+      )}
       {expanded && (
         <Modal title="运行日志" wide onClose={() => setExpanded(false)}>
           <div className="table-toolbar">
@@ -606,15 +665,25 @@ function LogConsole({
 
 export function ToolboxApp({
   sample = false,
+  dev = false,
   hostError = "",
 }: {
   sample?: boolean;
+  dev?: boolean;
   hostError?: string;
 }) {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
-  const [current, setCurrent] = useState(
-    sample ? "online-energy" : "wps-writer",
-  );
+  const [current, setCurrent] = useState(() => {
+    if (sample) return "online-energy";
+    try {
+      return localStorage.getItem("toolbox.lastTool") || "online-energy";
+    } catch {
+      return "online-energy";
+    }
+  });
+  const [navQuery, setNavQuery] = useState("");
+  const navSearchRef = useRef<HTMLInputElement>(null);
+  const [matching, setMatching] = useState(false);
   const [forms, setForms] = useState<Record<string, Values>>({});
   const formsRef = useRef(forms);
   formsRef.current = forms;
@@ -1007,6 +1076,11 @@ export function ToolboxApp({
     }));
     setFormError(null);
     setCurrent(id);
+    if (!sample) {
+      try {
+        localStorage.setItem("toolbox.lastTool", id);
+      } catch {}
+    }
   }
   async function close(restart = false) {
     if (changing.current) return;
@@ -1050,13 +1124,28 @@ export function ToolboxApp({
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
-    const unlisten = listen("toolbox-close-requested", () => {
+    const unlistenClose = listen("toolbox-close-requested", () => {
       void closeRef.current();
     });
-    return () => {
-      void unlisten.then((dispose) => dispose());
+    const unlistenUpdate = listen("toolbox-check-updates", () => {
+      void checkUpdatesRef.current();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        navSearchRef.current?.focus();
+        navSearchRef.current?.select();
+      } else if (event.key === "Escape" && narrow && rail) {
+        setRailOverride(false);
+      }
     };
-  }, []);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      void unlistenClose.then((dispose) => dispose());
+      void unlistenUpdate.then((dispose) => dispose());
+    };
+  }, [narrow, rail]);
   useEffect(() => {
     if (current !== "section-analysis") return;
     let stopped = false;
@@ -1124,6 +1213,8 @@ export function ToolboxApp({
     const status = await fetchUpdate();
     setUpdatePanel((previous: any) => (previous?.checking ? status : previous));
   }
+  const checkUpdatesRef = useRef(checkUpdates);
+  checkUpdatesRef.current = checkUpdates;
   async function waitUpdateTask(id: string) {
     updateJob.current = id;
     const task = await awaitTask(id);
@@ -1226,7 +1317,24 @@ export function ToolboxApp({
         )}
       </main>
     );
-  const tool = boot.catalog.find((tool) => tool.id === current)!;
+  const tool =
+    boot.catalog.find((item) => item.id === current) ?? boot.catalog[0];
+  const toolStates = new Map<string, string>();
+  for (const item of orderedTasks) {
+    if (!item.tool_id) continue;
+    if (!terminal(item)) toolStates.set(item.tool_id, "running");
+    else if (toolStates.get(item.tool_id) !== "running")
+      toolStates.set(item.tool_id, item.state);
+  }
+  const normalizedQuery = navQuery.trim().toLowerCase();
+  const visibleCatalog = normalizedQuery
+    ? boot.catalog.filter(
+        (item) =>
+          item.name.toLowerCase().includes(normalizedQuery) ||
+          item.category.toLowerCase().includes(normalizedQuery) ||
+          (item.description ?? "").toLowerCase().includes(normalizedQuery),
+      )
+    : boot.catalog;
   const values = forms[current] ?? {};
   const active = tasks.find(
     (task) => task.tool_id === current && !terminal(task),
@@ -1267,6 +1375,8 @@ export function ToolboxApp({
     }
   }
   async function autoMatch() {
+    if (matching) return;
+    setMatching(true);
     try {
       if (current === "trade-analysis") {
         update(await call("ui.trade.match"));
@@ -1304,6 +1414,8 @@ export function ToolboxApp({
       });
     } catch (error) {
       await message(String(error), { title: "自动匹配失败", kind: "error" });
+    } finally {
+      setMatching(false);
     }
   }
   const uploadPreview =
@@ -1322,24 +1434,55 @@ export function ToolboxApp({
             </Button>
           )}
         </div>
+        <div className="sidebar-search">
+          <input
+            ref={navSearchRef}
+            type="search"
+            aria-label="搜索工具模块"
+            placeholder="搜索模块… (⌘K)"
+            value={navQuery}
+            onChange={(event) => setNavQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setNavQuery("");
+                event.currentTarget.blur();
+              } else if (event.key === "Enter" && visibleCatalog.length) {
+                navigate(visibleCatalog[0].id);
+              }
+            }}
+          />
+        </div>
         <nav aria-label="工具模块">
-          {[...new Set(boot.catalog.map((tool) => tool.category))].map(
+          {!visibleCatalog.length && (
+            <p className="empty-records">未找到匹配模块</p>
+          )}
+          {[...new Set(visibleCatalog.map((item) => item.category))].map(
             (category) => (
               <section key={category}>
                 <h2>{category}</h2>
-                {boot.catalog
-                  .filter((tool) => tool.category === category)
-                  .map((tool) => (
-                    <button
-                      key={tool.id}
-                      id={`nav-${tool.id}`}
-                      className={current === tool.id ? "selected" : ""}
-                      aria-current={current === tool.id ? "page" : undefined}
-                      onClick={() => navigate(tool.id)}
-                    >
-                      {tool.name}
-                    </button>
-                  ))}
+                {visibleCatalog
+                  .filter((item) => item.category === category)
+                  .map((item) => {
+                    const state = toolStates.get(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        id={`nav-${item.id}`}
+                        className={current === item.id ? "selected" : ""}
+                        aria-current={current === item.id ? "page" : undefined}
+                        onClick={() => navigate(item.id)}
+                      >
+                        <span className="nav-label">{item.name}</span>
+                        {state && (
+                          <span
+                            className={`nav-dot ${state}`}
+                            aria-label={taskLabels[state] ?? state}
+                            title={taskLabels[state] ?? state}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
               </section>
             ),
           )}
@@ -1378,6 +1521,9 @@ export function ToolboxApp({
         <h1 id={`tool-heading-${current}`}>
           {current === "wps-writer" ? "WPS 写入工具" : tool.name}
         </h1>
+        {tool.description && (
+          <p className="page-description">{tool.description}</p>
+        )}
         {formError && (
           <p
             id="tool-form-error"
@@ -1413,6 +1559,7 @@ export function ToolboxApp({
             values={values}
             setValues={update}
             busy={busy}
+            matching={matching}
             run={(action) => {
               void run(action);
             }}
@@ -1517,6 +1664,13 @@ export function ToolboxApp({
           }}
         />
       </main>
+      {narrow && rail && (
+        <div
+          className="rail-backdrop"
+          aria-hidden="true"
+          onClick={() => setRailOverride(false)}
+        />
+      )}
       <aside id="toolbox-rail" className="toolbox-rail" hidden={!rail}>
         <section className="task-center">
           <h2>任务中心</h2>
@@ -1528,14 +1682,35 @@ export function ToolboxApp({
               <ul className="task-list" aria-label="运行记录">
                 {(allTasks ? orderedTasks : orderedTasks.slice(-12)).map(
                   (task) => (
-                    <li key={task.id}>
+                    <li key={task.id} className="task-item">
                       <button
                         aria-pressed={selectedTask === task.id}
                         className={`${selectedTask === task.id ? "selected" : ""} ${task.state}`}
-                        onClick={() => setSelectedTask(task.id)}
+                        title={
+                          task.tool_id
+                            ? `点击切换到「${task.name}」查看详情`
+                            : task.name
+                        }
+                        onClick={() => {
+                          setSelectedTask(task.id);
+                          if (task.tool_id && task.tool_id !== current) {
+                            navigate(task.tool_id);
+                          }
+                        }}
                       >
                         {taskLabels[task.state]} · {task.name}
                       </button>
+                      {!terminal(task) && task.cancellable && (
+                        <Button
+                          className="quiet task-inline-cancel"
+                          aria-label={`取消 ${task.name}`}
+                          run={() => {
+                            void cancel(task.id);
+                          }}
+                        >
+                          取消
+                        </Button>
+                      )}
                     </li>
                   ),
                 )}
@@ -1591,9 +1766,11 @@ export function ToolboxApp({
           </span>
         )}
         <span className="toolbar-spacer" />
-        <span className={`sample-indicator ${sample ? "sample" : ""}`}>
-          {sample ? "离线样例" : "真实业务模式"}
-        </span>
+        {(sample || dev) && (
+          <span className={`sample-indicator ${sample ? "sample" : ""}`}>
+            {sample ? "离线样例" : "开发调试模式"}
+          </span>
+        )}
         <Button
           className="quiet"
           aria-controls="toolbox-rail"
@@ -1612,14 +1789,16 @@ export function ToolboxApp({
         >
           版本 v{boot.version}
         </Button>
-        <Button
-          className="quiet"
-          run={() => {
-            void close(true);
-          }}
-        >
-          重启源码版
-        </Button>
+        {dev && (
+          <Button
+            className="quiet"
+            run={() => {
+              void close(true);
+            }}
+          >
+            重启源码版
+          </Button>
+        )}
       </footer>
       {manual && current === "market-report" && (
         <ManualMarket

@@ -37,21 +37,6 @@ class ReportFileMatchingTests(unittest.TestCase):
     def test_toolkit_reuses_shared_matcher(self):
         self.assertIs(file_rules.find_workbook_for_day, find_workbook_for_day)
 
-    def test_standalone_gui_uses_complete_date_matching(self):
-        import importlib.util
-
-        source = (Path(__file__).resolve().parents[2]
-                  / "每日生产经营情况汇报自动生成工具/scripts/report_gui.py")
-        spec = importlib.util.spec_from_file_location("report_gui_sync_test", source)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as folder:
-            downloads = Path(folder)
-            expected = downloads / "出清情况2026.11.01.xlsx"
-            expected.touch()
-            (downloads / "出清情况2026.11.10.xlsx").touch()
-            with patch.object(module, "DOWNLOADS_DIR", downloads):
-                self.assertEqual(module.ReportTool.find_workbook_for_day(date(2026, 11, 1)), expected)
 
 
 if __name__ == "__main__":

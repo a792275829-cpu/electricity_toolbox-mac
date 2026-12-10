@@ -125,21 +125,5 @@ assert 'tkinter' not in sys.modules
                 expect(detail).not_to_have_js_property('scrollLeft', 0)
                 self.assertAlmostEqual(time.bounding_box()['x'], left, delta=1)
 
-    def test_standalone_gui_opens_with_available_macos_theme(self):
-        import tkinter as tk
-        module = legacy_module()
-        try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(str(exc))
-        try:
-            root.withdraw()
-            with patch.object(tk, 'Tk', return_value=root), patch.object(root, 'mainloop') as loop:
-                module.launch_gui()
-                loop.assert_called_once()
-        finally:
-            root.destroy()
-
-
 if __name__ == '__main__':
     unittest.main()

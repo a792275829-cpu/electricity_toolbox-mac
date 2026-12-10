@@ -26,7 +26,7 @@ from gd_pdf_tool.parser import (
     extract_declaration_info, _read_declaration_tables,
 )
 from gd_pdf_tool.image_labels import extract_image_label_tables, merge_image_labels
-from toolbox.daily_pdf_page import default_output_for_pdf
+from toolbox.file_rules import default_output_for_pdf
 
 
 def sample_chart(heights, *, gray=False, grid_overlay=False):

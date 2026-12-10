@@ -44,6 +44,8 @@ export function DataTable({
   onEdit?: (index: number) => void;
   name?: string;
 }) {
+  const activeRow =
+    selected.length && selected[0] < rows.length ? selected[0] : 0;
   return (
     <div className="tree-scroll">
       <table className="tb-tree">
@@ -70,7 +72,7 @@ export function DataTable({
               key={index}
               id={`table-${name}-${index}`}
               aria-label={`${name} ${index + 1}：${row[0]}`}
-              tabIndex={0}
+              tabIndex={index === activeRow ? 0 : -1}
               aria-selected={selected.includes(index)}
               className={selected.includes(index) ? "selected" : ""}
               onClick={(event) =>
@@ -116,6 +118,7 @@ export function DataTable({
               {onEdit && (
                 <td>
                   <Button
+                    tabIndex={index === activeRow ? 0 : -1}
                     aria-label={`编辑${name} ${index + 1}：${row[0]}`}
                     run={() => onEdit(index)}
                   >
@@ -237,10 +240,10 @@ function RegionEditor({
         </p>
       )}
       <footer>
+        <Button run={onClose}>取消</Button>
         <Button primary run={() => void submit()}>
           确定
         </Button>
-        <Button run={onClose}>取消</Button>
       </footer>
     </Modal>
   );
@@ -259,7 +262,7 @@ function DocumentEditor({
   onClose: () => void;
   execute: (action: string, values: Values) => Promise<any>;
 }) {
-  const [draft, setDraft] = useState<Values>(() => ({
+  const initialDraft = (): Values => ({
     ...copy(initial),
     source_doc_title:
       config.document_titles?.[initial.source_url] ??
@@ -269,7 +272,8 @@ function DocumentEditor({
       config.document_titles?.[initial.kdocs_url] ??
       initial.target_doc_title ??
       "",
-  }));
+  });
+  const [draft, setDraft] = useState<Values>(initialDraft);
   const [selected, setSelected] = useState<number[]>([]);
   const [region, setRegion] = useState<{ index: number; value: Values } | null>(
     null,
@@ -278,49 +282,69 @@ function DocumentEditor({
   const [targetSheets, setTargetSheets] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [saveState, setSaveState] = useState({ text: "", failed: false });
-  const saveRef = useRef(save);
-  saveRef.current = save;
-  const lastSaved = useRef(draft);
-  const saveAttempt = useRef(0);
-  async function saveDraft(value: Values, close: boolean) {
-    const attempt = ++saveAttempt.current;
-    setSaveState({ text: "正在保存配置…", failed: false });
-    const error = await saveRef.current(value, close);
-    if (attempt !== saveAttempt.current) return;
-    if (!error) lastSaved.current = value;
-    if (!close && latest.current !== value) return;
-    setSaveState({
-      text: error ? `配置保存失败：${error}` : "配置已保存",
-      failed: !!error,
-    });
-  }
+  const [saving, setSaving] = useState(false);
+  const baseline = useRef(JSON.stringify(draft));
   const [reading, setReading] = useState(false);
   const revision = useRef(0);
   const latest = useRef(draft);
   latest.current = draft;
-  const valid = (value: Values) =>
-    value.kdocs_url &&
-    value.regions.length &&
-    (value.source_type === "kdocs" ? value.source_url : value.local_file);
-  useEffect(() => {
-    if (draft === lastSaved.current) return;
-    if (!valid(draft)) {
-      setSaveState({ text: "请补齐配置后保存。", failed: false });
+  const dirty = JSON.stringify(draft) !== baseline.current;
+
+  const validateDraft = (value: Values): string => {
+    if (value.source_type === "kdocs" && !String(value.source_url ?? "").trim())
+      return "请填写来源表格链接。";
+    if (value.source_type !== "kdocs" && !String(value.local_file ?? "").trim())
+      return "请选择本地来源文件。";
+    if (!String(value.kdocs_url ?? "").trim()) return "请填写目标表格链接。";
+    if (!value.regions?.length) return "请至少添加一个写入区域。";
+    return "";
+  };
+
+  async function saveDraft() {
+    if (saving) return;
+    const current = dialogValues(draft);
+    const problem = validateDraft(current);
+    if (problem) {
+      setSaveState({ text: problem, failed: true });
       return;
     }
-    setSaveState({ text: "有待保存的修改", failed: false });
-    const timer = setTimeout(() => void saveDraft(draft, false), 500);
-    return () => clearTimeout(timer);
-  }, [draft]);
+    setSaving(true);
+    setSaveState({ text: "正在保存配置…", failed: false });
+    const error = await save(current, true);
+    setSaving(false);
+    if (error) {
+      setSaveState({ text: `配置保存失败：${error}`, failed: true });
+    } else {
+      baseline.current = JSON.stringify(current);
+    }
+  }
+
+  async function handleClose() {
+    if (saving) return;
+    const current = dialogValues(draft);
+    const isDirty = JSON.stringify(current) !== baseline.current;
+    if (isDirty) {
+      const ok = await ask("当前配置有未保存的修改，确认放弃并关闭？", {
+        title: "放弃修改",
+        kind: "warning",
+        okLabel: "放弃并关闭",
+        cancelLabel: "继续编辑",
+      });
+      if (!ok) return;
+    }
+    onClose();
+  }
+
   useEffect(() => {
     revision.current++;
     setSourceSheets([]);
     setReading(false);
   }, [draft.source_url, draft.local_file, draft.source_type]);
+
   async function read(target = false) {
     const token = ++revision.current;
     setReading(true);
-    setStatus("正在后台读取表格，您可以继续编辑配置…");
+    setStatus("正在后台读取工作表，您可以继续编辑配置…");
     const candidate = dialogValues(copy(latest.current));
     latest.current = candidate;
     setDraft(candidate);
@@ -362,11 +386,15 @@ function DocumentEditor({
       if (token === revision.current) setReading(false);
     }
   }
-  const set = (key: string, value: any) =>
+
+  const set = (key: string, value: any) => {
+    setSaveState({ text: "", failed: false });
     setDraft((current) => ({ ...current, [key]: value }));
+  };
+
   const row = (key: string, label: string, button?: string, target = false) => (
     <div className="form-row" key={key}>
-      <label>{label}</label>
+      <label htmlFor={`field-${key}`}>{label}</label>
       <TextField
         field={key}
         label={label}
@@ -390,16 +418,19 @@ function DocumentEditor({
             void read(target);
           }}
         >
-          {button}
+          {reading ? "读取中…" : button}
         </Button>
       )}
     </div>
   );
+
+  const isOnlineSource = draft.source_type === "kdocs";
+
   return (
     <Modal
       title={initial.name ? "编辑配置" : "添加配置"}
       wide
-      onClose={onClose}
+      onClose={() => void handleClose()}
     >
       <datalist id="wps-url-history">
         {(config.recent_urls ?? []).map((url: string) => (
@@ -423,41 +454,48 @@ function DocumentEditor({
               onChange={(value) => set("source_type", value)}
             />
           </div>
-          {row("source_url", "来源表格链接", "刷新来源工作表")}
+          {isOnlineSource ? (
+            <>
+              {row("source_url", "来源表格链接", "刷新来源工作表")}
+              {draft.source_doc_title && row("source_doc_title", "来源表格名称")}
+            </>
+          ) : (
+            <div className="form-row">
+              <label htmlFor="field-local_file">本地文件</label>
+              <TextField
+                field="local_file"
+                label="本地文件"
+                value={draft.local_file}
+                onChange={(value) => set("local_file", value)}
+              />
+              <Button
+                run={() => {
+                  void choosePath("wps.local_file", draft.local_file).then(
+                    (value) => {
+                      if (value) set("local_file", String(value));
+                    },
+                  );
+                }}
+              >
+                选择文件
+              </Button>
+              <Button
+                disabled={reading || !draft.local_file}
+                run={() => {
+                  void read(false);
+                }}
+              >
+                {reading ? "读取中…" : "刷新工作表"}
+              </Button>
+            </div>
+          )}
           {row("kdocs_url", "目标表格链接", "刷新目标工作表", true)}
-          {row("source_doc_title", "来源表格名称")}
-          <div className="form-row">
-            <label>本地文件</label>
-            <TextField
-              field="local_file"
-              label="本地文件"
-              value={draft.local_file}
-              onChange={(value) => set("local_file", value)}
-            />
-            <Button
-              icon
-              run={() => {
-                void choosePath("wps.local_file", draft.local_file).then(
-                  (value) => {
-                    if (value) set("local_file", String(value));
-                  },
-                );
-              }}
-            >
-              选择文件
-            </Button>
-            <Button
-              run={() => {
-                void read();
-              }}
-            >
-              刷新工作表
-            </Button>
-          </div>
         </div>
-        <p className="muted" role="status">
-          {status}
-        </p>
+        {status && (
+          <p className="muted" role="status">
+            {status}
+          </p>
+        )}
       </Frame>
       <Frame title="写入区域" className="region-frame">
         <div className="table-toolbar">
@@ -532,22 +570,14 @@ function DocumentEditor({
           className={saveState.failed ? "field-error" : "muted"}
           role={saveState.failed ? "alert" : "status"}
         >
-          {saveState.text}
+          {saveState.text || (dirty ? "有未保存修改" : "")}
         </span>
-        <Button run={onClose}>关闭配置</Button>
-        <Button
-          run={() => {
-            const current = dialogValues(draft);
-            if (!valid(current)) {
-              setStatus(
-                "请填写目标表格链接、数据来源，并至少添加一个写入区域。",
-              );
-              return;
-            }
-            void saveDraft(current, true);
-          }}
-        >
-          保存配置
+        <span className="toolbar-spacer" />
+        <Button disabled={saving} run={() => void handleClose()}>
+          取消
+        </Button>
+        <Button primary disabled={saving} run={() => void saveDraft()}>
+          {saving ? "保存中…" : "保存配置"}
         </Button>
       </footer>
       {region && (
@@ -587,6 +617,9 @@ export function WpsEditor({
   } | null>(null);
   const [browserStatus, setBrowserStatus] = useState("尚未检查浏览器连接");
   const [login, setLogin] = useState({ state: "unknown", message: "尚未检查" });
+  const [checkingAction, setCheckingAction] = useState<"" | "login" | "status">(
+    "",
+  );
   const [preview, setPreview] = useState<any>(null);
   const [configError, setConfigError] = useState("");
   const [operationError, setOperationError] = useState("");
@@ -614,7 +647,8 @@ export function WpsEditor({
       return reason;
     }
   };
-  async function status(action: string) {
+  async function status(action: "login" | "status") {
+    setCheckingAction(action);
     try {
       const result = await execute(action, {
         config: JSON.stringify(configRef.current),
@@ -630,6 +664,8 @@ export function WpsEditor({
     } catch (error) {
       setBrowserStatus("浏览器连接失败");
       setLogin({ state: "unknown", message: String(error) });
+    } finally {
+      setCheckingAction("");
     }
   }
   async function apply(previewOnly = false) {
@@ -719,7 +755,7 @@ export function WpsEditor({
             />
           </div>
           <div className="form-row">
-            <label>浏览器连接地址</label>
+            <label htmlFor="field-cdp_url">浏览器连接地址</label>
             <TextField
               field="cdp_url"
               label="浏览器连接地址"
@@ -738,22 +774,22 @@ export function WpsEditor({
             <Button
               id="wps-writer-action-login"
               data-action="login"
-              disabled={busy}
+              disabled={busy || !!checkingAction}
               run={() => {
                 void status("login");
               }}
             >
-              登录 WPS
+              {checkingAction === "login" ? "登录中…" : "登录 WPS"}
             </Button>
             <Button
               id="wps-writer-action-status"
               data-action="status"
-              disabled={busy}
+              disabled={busy || !!checkingAction}
               run={() => {
                 void status("status");
               }}
             >
-              刷新登录状态
+              {checkingAction === "status" ? "检查中…" : "刷新登录状态"}
             </Button>
             <span className="muted">{browserStatus}</span>
           </div>

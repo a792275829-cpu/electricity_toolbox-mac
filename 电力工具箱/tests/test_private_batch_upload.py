@@ -4,13 +4,12 @@ import json
 import shutil
 import subprocess
 import tempfile
-import tkinter as tk
 import unittest
 from pathlib import Path
 
 from toolbox import commands, workflows
 from toolbox.catalog import default_catalog
-from toolbox.private_batch_upload_page import MAX_BYTES, PrivateBatchUploadPage
+MAX_BYTES = 10 * 1024 * 1024
 from toolbox.runtime import TaskRegistry, ToolPaths
 from toolbox.service import ToolboxService
 from toolbox.service_catalog import desktop_catalog
@@ -168,7 +167,6 @@ class PrivateBatchRegistrationTests(unittest.TestCase):
         tool = next(t for t in default_catalog() if t.tool_id == "private-batch-upload")
         self.assertEqual(tool.category, "上传与写入")
         self.assertEqual(tool.name, "私有数据批量上传")
-        self.assertEqual(tool.page_module, ".private_batch_upload_page")
 
     def test_desktop_catalog_exposes_unit_and_file_fields(self) -> None:
         tool = next(t for t in desktop_catalog(ToolPaths(ROOT)) if t["id"] == "private-batch-upload")
@@ -254,81 +252,6 @@ class PrivateBatchCommandTests(unittest.TestCase):
         self.assertIn("upload-private-data.mjs", command[1])
 
 
-class PrivateBatchPageTests(unittest.TestCase):
-    def setUp(self) -> None:
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk unavailable: {exc}")
-        self.root.withdraw()
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.folder = Path(self.temporary.name)
-        self.page = PrivateBatchUploadPage(
-            self.root, ToolPaths(ROOT), TaskRegistry(),
-        )
-        self.page.file_dialogs.settings_path = self.folder / "dialogs.json"
-
-    def tearDown(self) -> None:
-        self.page.destroy()
-        self.root.destroy()
-
-    def test_selected_files_are_summarized_and_split(self) -> None:
-        files = []
-        for index in range(13):
-            path = self.folder / f"{index}.xlsx"
-            path.write_bytes(b"0" * 1024)
-            files.append(path)
-        self.page.apply_files(files)
-        self.assertEqual(len(self.page.selected_paths), 13)
-        self.assertEqual(PrivateBatchUploadPage.batch_count(files), 2)
-        self.assertIn("13 个文件", self.page.summary_var.get())
-        self.assertIn("2 批", self.page.summary_var.get())
-
-    def test_unsupported_files_are_skipped(self) -> None:
-        good = self.folder / "日前.xlsx"
-        good.write_bytes(b"0")
-        bad = self.folder / "说明.txt"
-        bad.write_bytes(b"0")
-        self.page.apply_files([good, bad])
-        self.assertEqual(self.page.selected_paths, [good])
-        self.assertIn("已跳过", self.page.summary_var.get())
-
-    def test_upload_command_matches_selected_unit(self) -> None:
-        path = self.folder / "日前.xlsx"
-        path.write_bytes(b"0")
-        self.page.apply_files([path])
-        self.page.unit.set("海门")
-        command = self.page.build_upload_command()
-        self.assertEqual(command[command.index("--unit") + 1], "海门")
-        self.assertEqual(command[command.index("--file") + 1], str(path))
-        self.assertNotIn("--power-source", command)
-
-    def test_monthly_checkbox_controls_summary_type(self) -> None:
-        path = self.folder / "结算.xlsx"
-        path.write_bytes(b"0")
-        self.page.apply_files([path])
-        self.assertNotIn("--summary-type", self.page.build_upload_command())
-        self.assertTrue(self.page.monthly_buttons[0].instate(["disabled"]))
-
-        self.page.monthly.set(True)
-        self.assertFalse(self.page.monthly_buttons[0].instate(["disabled"]))
-        self.assertEqual(self.page.summary_type.get(), "formal")
-        command = self.page.build_upload_command()
-        self.assertEqual(command[command.index("--summary-type") + 1], "formal")
-
-        self.page.monthly_type.set("temporary")
-        command = self.page.build_upload_command()
-        self.assertEqual(command[command.index("--summary-type") + 1], "temporary")
-
-        self.page.monthly.set(False)
-        self.assertEqual(self.page.summary_type.get(), "none")
-        self.assertEqual(self.page.monthly_type.get(), "temporary")
-        self.assertNotIn("--summary-type", self.page.build_upload_command())
-
-    def test_page_has_no_power_source_selector(self) -> None:
-        self.assertFalse(hasattr(self.page, "power_source"))
-        self.assertFalse(hasattr(self.page, "source_buttons"))
 
 
 if __name__ == "__main__":

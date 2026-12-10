@@ -37,7 +37,7 @@ class SectionAnalysisModuleTests(unittest.TestCase):
         self.assertTrue((paths.section_analysis_dir / "data" / "500kv_node_positions.json").is_file())
         descriptor = next(item for item in default_catalog() if item.tool_id == "section-analysis")
         self.assertEqual(descriptor.name, "500kV断面分析")
-        self.assertEqual(descriptor.page_class, "SectionAnalysisPage")
+        self.assertEqual(descriptor.category, "分析与报告")
 
     def test_desktop_uses_online_maintenance_without_snapshot_field(self) -> None:
         from toolbox.page_contracts import PAGE_BINDINGS, requires_qingneng
@@ -105,106 +105,6 @@ class SectionAnalysisModuleTests(unittest.TestCase):
             )
 
 
-class SectionAnalysisPageTests(unittest.TestCase):
-    def setUp(self) -> None:
-        try:
-            self.root = tk.Tk()
-            self.root.withdraw()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk unavailable: {exc}")
-        from toolbox.runtime import TaskRegistry, ToolPaths
-
-        self.paths = ToolPaths(WORKSPACE)
-        self.registry = TaskRegistry()
-
-    def tearDown(self) -> None:
-        if getattr(self, "root", None) is not None:
-            self.root.destroy()
-
-    def test_page_defaults_and_command_match_analysis_contract(self) -> None:
-        from toolbox.section_analysis_page import SectionAnalysisPage
-
-        page = SectionAnalysisPage(self.root, self.paths, self.registry)
-        command = page.build_command(
-            [Path("/tmp/prices.xlsx")],
-            Path("/tmp/results"),
-            self.paths.section_analysis_topology,
-        )
-
-        actions = [widget.cget("text") for widget in page.actions.winfo_children()]
-        self.assertNotIn("拓扑编辑", actions)
-        self.assertNotIn("浏览器编辑", actions)
-        self.assertEqual(page.browser_editor_button.cget("text"), "浏览器编辑")
-        self.assertEqual(page.browser_editor_button.winfo_manager(), "pack")
-        self.assertEqual(actions[-2:], ["开始分析", "打开结果目录"])
-        self.assertFalse(hasattr(page, "open_latest_button"))
-        self.assertFalse(hasattr(page, "threshold"))
-        self.assertFalse(hasattr(page, "rule_summary"))
-        self.assertEqual(Path(page.output_root.get()), Path.home() / "Downloads")
-        self.assertEqual(Path(command[1]), self.paths.section_analysis_runner)
-        self.assertIn("--threshold", command)
-        self.assertIn("80.0", command)
-        self.assertIn("--fetch-maintenance", command)
-        self.assertFalse(hasattr(page, "fetch_maintenance"))
-        self.assertFalse(hasattr(page, "maintenance_json"))
-        self.assertFalse(hasattr(page, "choose_maintenance"))
-        self.assertNotIn("--maintenance-json", command)
-        self.assertNotIn("--keep-processed", command)
-        self.assertNotIn("--no-keep-processed", command)
-        self.assertEqual(command[-1], "/tmp/prices.xlsx")
-
-    def test_browser_editor_entry_reuses_service_and_receives_applied_path(self) -> None:
-        import queue
-        from toolbox.section_analysis_page import SectionAnalysisPage
-        page = SectionAnalysisPage(self.root, self.paths, self.registry)
-        service = Mock(closed=False, dirty=False, url='http://127.0.0.1:12345/#test', applied=queue.Queue())
-        with patch('toolbox_shared.topology_web.BrowserEditor', return_value=service) as factory, \
-             patch('toolbox.section_analysis_page.webbrowser.open_new_tab', return_value=True) as browser:
-            page.open_browser_editor()
-            page.open_browser_editor()
-            factory.assert_called_once()
-            self.assertEqual(browser.call_count, 2)
-            service.applied.put(Path('/tmp/browser-applied.json'))
-            page.after_cancel(page._browser_poll_id)
-            page._poll_browser_editor()
-            self.assertEqual(page.topology_path.get(), '/tmp/browser-applied.json')
-        page.destroy()
-        service.close.assert_called_once()
-
-    def test_success_opens_all_generated_html_in_default_browser(self) -> None:
-        from toolbox.section_analysis_page import SectionAnalysisPage, result_html_name
-
-        page = SectionAnalysisPage(self.root, self.paths, self.registry)
-        with TemporaryDirectory() as tmp:
-            output = Path(tmp) / "结果 目录"
-            output.mkdir()
-            sources = [Path("日前节点电价.xlsx"), Path("实时节点电价.xlsx")]
-            for source in sources:
-                (output / result_html_name(source)).write_text("<html></html>")
-            page.set_files(sources)
-            page.output_root.set(str(output))
-            page.run_process = Mock()
-            page.start_analysis()
-            with patch("toolbox.section_analysis_page.webbrowser.open_new_tab", return_value=True) as browser:
-                browser.assert_not_called()
-                page.run_process.call_args.kwargs["on_success"](0)
-            self.assertEqual(browser.call_args_list, [
-                call((output / result_html_name(source)).resolve().as_uri())
-                for source in sources
-            ])
-
-    def test_success_does_not_open_missing_html(self) -> None:
-        from toolbox.section_analysis_page import SectionAnalysisPage
-
-        page = SectionAnalysisPage(self.root, self.paths, self.registry)
-        with TemporaryDirectory() as tmp:
-            page.set_files([Path("未生成.xlsx")])
-            page.output_root.set(tmp)
-            page.run_process = Mock()
-            page.start_analysis()
-            with patch("toolbox.section_analysis_page.webbrowser.open_new_tab") as browser:
-                page.run_process.call_args.kwargs["on_success"](0)
-                browser.assert_not_called()
 
 
 if __name__ == "__main__":

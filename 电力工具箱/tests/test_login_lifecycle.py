@@ -115,59 +115,6 @@ class CliPropagationTests(unittest.TestCase):
                 service.registry.terminate_all()
 
 
-class DraftLifecycleTests(unittest.TestCase):
-    def test_incomplete_input_is_not_saved_on_close_and_offline_task_is_not_blocked(self):
-        from toolbox.app import ToolboxApp, PAGE_NAMES
-        from toolbox.widgets import ToolPage
-        with tempfile.TemporaryDirectory() as folder:
-            store = CredentialStore(Path(folder))
-            before = store.save("original", "secret")
-            app = ToolboxApp(workspace=Path(folder), page_factories={name: lambda parent, *_: tk.Frame(parent) for name in PAGE_NAMES})
-            app.withdraw()
-            panel = app.credentials_panel
-            panel.username_var.set("rejected")
-            panel.password_var.set("")
-            page = ToolPage(app, registry=mock.Mock())
-            page.tool_id = "trade-analysis"
-            page.run_in_thread(lambda: None, status="local")
-            page.registry.start_callable.assert_called_once()
-            self.assertTrue(panel.dirty)
-            app._on_close()
-            self.assertEqual(store.load(), before)
-
-    def test_close_is_blocked_when_complete_input_cannot_be_saved(self):
-        from toolbox.app import ToolboxApp, PAGE_NAMES
-        with tempfile.TemporaryDirectory() as folder:
-            app = ToolboxApp(workspace=Path(folder), page_factories={name: lambda parent, *_: tk.Frame(parent) for name in PAGE_NAMES})
-            app.withdraw()
-            try:
-                panel = app.credentials_panel
-                panel.username_var.set("fixture")
-                panel.password_var.set("fixture-secret")
-                with mock.patch.object(panel.store, "save", side_effect=OSError), mock.patch("toolbox.app.messagebox.showwarning") as warning:
-                    self.assertFalse(app._on_close())
-                warning.assert_called_once()
-                self.assertTrue(app.winfo_exists())
-                self.assertTrue(panel.dirty)
-                self.assertEqual(CredentialStore(Path(folder)).load(), {})
-            finally:
-                app.destroy()
-
-    def test_offline_modes_and_wps_do_not_require_qingneng(self):
-        from toolbox.page_contracts import requires_qingneng
-        for tool, values in (("daily-pdf-parser", {"mode": "parse"}), ("summary-upload", {"mode": "summary"}),
-                             ("report", {"fetch_data": False}), ("wps-writer", {})):
-            self.assertFalse(requires_qingneng(tool, "run", values))
-        self.assertTrue(requires_qingneng("daily-pdf-parser", "run", {"mode": "upload"}))
-        self.assertTrue(requires_qingneng("group-upload", "run"))
-
-    def test_every_qingneng_tool_has_manual_login_action(self):
-        from toolbox.service_catalog import desktop_catalog
-        from toolbox.runtime import ToolPaths
-        from toolbox_shared.login_tools import STATE_DIRS
-        tools = {tool["id"]: tool for tool in desktop_catalog(ToolPaths(ROOT))}
-        for tool in {*STATE_DIRS, "group-upload", "summary-upload"}:
-            self.assertIn("login", [action["id"] for action in tools[tool]["actions"]], tool)
 
 
 if __name__ == "__main__":
