@@ -97,53 +97,6 @@ export function TextField({
   );
 }
 
-const notes: Record<string, string> = {
-  "spot-price":
-    "华能（潮州潮安）新能源有限责任公司 → 归湖；华能（汕头金平）新能源有限责任公司 → 鮀莲。\n华能广东汕头海上风电有限责任公司（广澳海风场）→ 海风。\n日前出清电价 → 日前价格 B:Y；实时出清电价 → 实时价格 B:Y。\n超出表尾时连续接续日期行并沿用格式；已有日期按覆盖设置处理。\n日前、实时逐日独立更新；缺少完整 24 点的数据跳过，详情见日志。",
-  "transaction-info":
-    "日前 D，实际 D-3，按日期接续更新 Sheet1。\n左侧日前：统调、B类、A类、地方电、粤港联络线；西电行保留但数值留空。\n日前 B 类直接取网站数值，不扣减实际西电。\n右侧实际：写入六类数据。每类依次为最大、最小、平均、总电量。",
-  "power-benefit":
-    "归湖/鮀莲：C 原始功率；J 申报功率；K 日前电量；L 日前电价；M 上网电量；N 实时电价。\n海风：C 原始功率；R 申报功率；L 日前电量；N 上网电量；M 日前电价；O 实时电价。覆盖所选日期内六列的值及公式。\n均按运行日期匹配 0–23 点，每列 24 个数。归湖、鮀莲默认只补空白；勾选“覆盖非空单元格”后覆盖已有数值，公式单元格仍跳过。\n模板缺少所选日期或月份时，列出缺失日期并停止，不会仅更新部分日期。\n保留模板格式及其他收益公式；未发布字段保留原值，后续运行继续更新。",
-};
-const marketMappings = [
-  {
-    sheet: "2026年市场情况",
-    rows: [
-      ["D", "现货运行日报 / 市场负荷信息 / 日前", "B:U"],
-      ["D-1", "现货运行日报 / 日前市场 / 发电侧申报均价起 12 项", "V:AG"],
-      ["D-2", "现货运行日报 / 市场负荷信息 / 实际", "AH:BA"],
-      [
-        "D-2",
-        "现货运行日报 / 实时市场 / 发电侧成交电量、发电侧加权均价、燃煤平均成交电价、燃气平均成交电价",
-        "BB:BE",
-      ],
-      ["D-6", "现货运行日报 / 发电侧结算 / 12 项", "BF:BQ"],
-      ["D-6", "现货运行日报 / 用电侧结算 / 7 项", "BR:BX"],
-    ],
-  },
-  {
-    sheet: "2026年运行方式及成本",
-    rows: [
-      ["D", "现货基础信息报送 / 机组成本信息 / 单位变动成本对应电价", "N:X"],
-      [
-        "D",
-        "省内现货交易 / 市场行情看板 / 在线机组数、省内机组预测检修容量",
-        "AA、AE",
-      ],
-      [
-        "D",
-        "公有数据管理 / 现货分时分类型出清电量 / 日前：燃煤取 23:00 开机台数，燃气取全天开机台数最大值",
-        "AB:AC",
-      ],
-      [
-        "D-1",
-        "2026年运行方式及成本 / 机组运行方式 / 从 D-1 复制 B:M 至 D",
-        "B:M",
-      ],
-    ],
-  },
-];
-
 type Props = {
   tool: Tool;
   values: Values;
@@ -207,18 +160,12 @@ export function PageForms(props: Props) {
     };
   }, [pdfPath]);
 
-  const action = (
-    label: string,
-    fn = () => run(),
-    primary = false,
-    icon = false,
-  ) => (
+  const action = (label: string, run: () => void, field?: string) => (
     <Button
       key={label}
-      primary={primary}
-      icon={icon}
+      data-field={field}
       disabled={busy && !label.startsWith("打开")}
-      run={fn}
+      run={run}
     >
       {label}
     </Button>
@@ -227,27 +174,16 @@ export function PageForms(props: Props) {
     label: string,
     taskAction = "run",
     primary = true,
-    reason = "",
   ) => (
-    <div className="business-action" key={taskAction}>
-      <Button
-        id={`${id}-action-${taskAction}`}
-        data-action={taskAction}
-        primary={primary}
-        disabled={busy || !!reason}
-        aria-describedby={
-          reason ? `${id}-action-${taskAction}-reason` : undefined
-        }
-        run={() => run(taskAction)}
-      >
-        {label}
-      </Button>
-      {reason && (
-        <p id={`${id}-action-${taskAction}-reason`} className="muted">
-          {reason}
-        </p>
-      )}
-    </div>
+    <Button
+      id={`${id}-action-${taskAction}`}
+      data-action={taskAction}
+      primary={primary}
+      disabled={busy}
+      run={() => run(taskAction)}
+    >
+      {label}
+    </Button>
   );
   const options = (
     <div className="form-options">
@@ -484,156 +420,96 @@ export function PageForms(props: Props) {
   if (id === "online-energy") {
     body = (
       <>
-        <Frame title="导出设置">
-          {dates("导出日期")}
-          <div className="page-actions">
-            {businessAction("开始导出")}
-            {action("打开输出目录", openOutput)}
-          </div>
-        </Frame>
+        {dates("导出日期")}
+        <div className="page-actions">
+          {businessAction("开始导出")}
+          {action("打开输出目录", openOutput)}
+        </div>
       </>
     );
   } else if (id === "wind-forecast") {
     body = (
       <>
-        <Frame title="抓取设置">
-          {dates("运行日期", "run_date")}
-          <div className="page-actions">
-            {businessAction("生成截图")}
-            {action("打开输出目录", openOutput)}
-          </div>
-        </Frame>
+        {dates("运行日期", "run_date")}
+        <div className="page-actions">
+          {businessAction("生成截图")}
+          {action("打开输出目录", openOutput)}
+        </div>
       </>
     );
   } else if (id === "market-table") {
     body = (
       <>
-        <Frame title="更新设置">
-          {dates("日前日期范围")}
-          {path("workbook", "市场 Excel")}
-          {options}
-          <div className="page-actions">{businessAction("开始更新")}</div>
-        </Frame>
-        <details className="workflow-details">
-          <summary>写入映射</summary>
-          {marketMappings.map(({ sheet, rows }) => (
-            <table className="market-mapping" key={sheet}>
-              <caption>{sheet}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">来源日期</th>
-                  <th scope="col">来源与字段</th>
-                  <th scope="col">目标列</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(([date, source, columns]) => (
-                  <tr key={columns}>
-                    <td>{date}</td>
-                    <td>{source}</td>
-                    <td>{columns}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ))}
-        </details>
+        {dates("日前日期范围")}
+        {path("workbook", "市场 Excel")}
+        {options}
+        <div className="page-actions">{businessAction("开始更新")}</div>
       </>
     );
   } else if (["spot-price", "power-benefit", "transaction-info"].includes(id)) {
     const transaction = id === "transaction-info";
     const benefit = id === "power-benefit";
-    const missingStation = stations.some(
-      ([key]) => v[key + "_selected"] && !v[key + "_workbook"],
-    );
     body = (
       <>
-        <Frame title="更新设置">
-          {transaction ? (
-            <>
-              {path("workbook", "目标工作簿")}
-              {dates("日前日期范围", undefined, true)}
-              {shiftDate(end, -3) && (
-                <p className="muted date-context">
-                  日前 {start || "按表接续"} 至 {end}，实际{" "}
-                  {shiftDate(start, -3) || "按表接续"} 至 {shiftDate(end, -3)}。
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              {dates(benefit ? "日期范围" : "更新日期", undefined, benefit)}
-              {stations.map(([key, name]) => (
-                <section className="station-setting" key={key}>
-                  <Check
-                    label={name}
-                    option
-                    field={key + "_selected"}
-                    value={!!v[key + "_selected"]}
-                    onChange={(selected) =>
-                      update({ [key + "_selected"]: selected })
-                    }
-                  />
-                  {path(key + "_workbook", name + "工作簿")}
-
-                  {props.resultPaths?.includes(v[key + "_workbook"]) && (
-                    <Button
-                      className="station-result"
-                      run={() => {
-                        const path = v[key + "_workbook"];
-                        void invoke("open_path", { path }).catch((error) =>
-                          message(String(error), {
-                            title: "打开工作簿失败",
-                            kind: "error",
-                          }),
-                        );
-                      }}
-                    >
-                      查看本次工作簿
-                    </Button>
-                  )}
-                </section>
-              ))}
-              {benefit && v.haifeng_selected && (
-                <p className="input-notice">
-                  {start
-                    ? "海风将覆盖所选日期内目标列的值及公式。"
-                    : "海风已选，请填写开始日期。"}
-                </p>
-              )}
-            </>
-          )}
-          {options}
-          <div className="page-actions">
-            {businessAction(
-              "抓取并更新",
-              "run",
-              true,
-              transaction
-                ? !v.workbook
-                  ? "请选择工作簿。"
-                  : ""
-                : !stations.some(([key]) => v[key + "_selected"])
-                  ? "请至少选择一个场站。"
-                  : missingStation
-                    ? `请选择${stations
-                        .filter(
-                          ([key]) =>
-                            v[key + "_selected"] && !v[key + "_workbook"],
-                        )
-                        .map(([, name]) => name)
-                        .join("、")}工作簿。`
-                    : benefit && v.haifeng_selected && !start
-                      ? "请填写海风更新的开始日期。"
-                      : "",
+        {transaction ? (
+          <>
+            {path("workbook", "目标工作簿")}
+            {dates("日前日期范围", undefined, true)}
+            {shiftDate(end, -3) && (
+              <p className="muted date-context">
+                日前 {start || "按表接续"} 至 {end}，实际{" "}
+                {shiftDate(start, -3) || "按表接续"} 至 {shiftDate(end, -3)}。
+              </p>
             )}
-            {action("打开工作簿目录", openOutput)}
-          </div>
-        </Frame>
-        <details className="workflow-details">
-          <summary>{id === "spot-price" ? "固定映射" : "更新口径"}</summary>
-          <p className="verbatim">{notes[id]}</p>
-        </details>
+          </>
+        ) : (
+          <>
+            {dates(benefit ? "日期范围" : "更新日期", undefined, benefit)}
+            {stations.map(([key, name]) => (
+              <section className="station-setting" key={key}>
+                <Check
+                  label={name}
+                  option
+                  field={key + "_selected"}
+                  value={!!v[key + "_selected"]}
+                  onChange={(selected) =>
+                    update({ [key + "_selected"]: selected })
+                  }
+                />
+                {path(key + "_workbook", name + "工作簿")}
+
+                {props.resultPaths?.includes(v[key + "_workbook"]) && (
+                  <Button
+                    className="station-result"
+                    run={() => {
+                      const path = v[key + "_workbook"];
+                      void invoke("open_path", { path }).catch((error) =>
+                        message(String(error), {
+                          title: "打开工作簿失败",
+                          kind: "error",
+                        }),
+                      );
+                    }}
+                  >
+                    查看本次工作簿
+                  </Button>
+                )}
+              </section>
+            ))}
+            {benefit && v.haifeng_selected && (
+              <p className="input-notice">
+                {start
+                  ? "海风将覆盖所选日期内目标列的值及公式。"
+                  : "海风已选，请填写开始日期。"}
+              </p>
+            )}
+          </>
+        )}
+        {options}
+        <div className="page-actions">
+          {businessAction("抓取并更新")}
+          {action("打开工作簿目录", openOutput)}
+        </div>
       </>
     );
   } else if (id === "guangdong-price") {
@@ -716,79 +592,59 @@ export function PageForms(props: Props) {
     const uploadMode = v.mode === "upload";
     body = (
       <>
-        <Frame title={summary ? "数据与功能" : undefined}>
-          <div className="form-row">
-            <label>执行功能</label>
-            <Segments
-              label="执行功能"
-              field="mode"
-              choices={
-                summary
-                  ? [
-                      ["summary", "仅汇总"],
-                      ["upload", "仅上传"],
-                      ["both", "汇总并上传"],
-                    ]
-                  : [
-                      ["both", "解析并上传"],
-                      ["parse", "仅解析"],
-                      ["upload", "仅上传"],
-                    ]
-              }
-              value={v.mode}
-              onChange={(mode) => update({ mode })}
-            />
-          </div>
-          {summary ? (
-            path("input_dir", "复盘文件夹", true, "选择文件夹")
-          ) : (
-            <>
-              {path("pdf_path", "运行日报 PDF", false, "选择 PDF", ["pdf"])}
-              {path(
-                "output_path",
-                uploadMode ? "已有报价容量 Excel" : "输出 Excel",
-                false,
-                uploadMode ? "选择 Excel" : "选择位置",
-                ["xlsx"],
-                !uploadMode,
-              )}
-            </>
-          )}
-          {!summary && v.pdf_path && (
-            <p className="muted input-notice">
-              {pdfDate.path !== pdfPath
-                ? "正在识别报告日期"
-                : pdfDate.date
-                  ? `报告日期 ${pdfDate.date}`
-                  : "未能识别报告日期，请核对 PDF"}
-            </p>
-          )}
-          <div className="page-actions">
-            {businessAction(
-              labels[v.mode] ?? "开始执行",
-              "run",
-              true,
+        <div className="form-row">
+          <label>执行功能</label>
+          <Segments
+            label="执行功能"
+            field="mode"
+            choices={
               summary
-                ? !v.input_dir
-                  ? "请选择复盘文件夹。"
-                  : ""
-                : !v.pdf_path
-                  ? "请选择运行日报 PDF。"
-                  : uploadMode && !v.output_path
-                    ? "请选择已有报价容量 Excel。"
-                    : "",
+                ? [
+                    ["summary", "仅汇总"],
+                    ["upload", "仅上传"],
+                    ["both", "汇总并上传"],
+                  ]
+                : [
+                    ["both", "解析并上传"],
+                    ["parse", "仅解析"],
+                    ["upload", "仅上传"],
+                  ]
+            }
+            value={v.mode}
+            onChange={(mode) => update({ mode })}
+          />
+        </div>
+        {summary ? (
+          path("input_dir", "复盘文件夹", true, "选择文件夹")
+        ) : (
+          <>
+            {path("pdf_path", "运行日报 PDF", false, "选择 PDF", ["pdf"])}
+            {path(
+              "output_path",
+              uploadMode ? "已有报价容量 Excel" : "输出 Excel",
+              false,
+              uploadMode ? "选择 Excel" : "选择位置",
+              ["xlsx"],
+              !uploadMode,
             )}
-            {summary &&
-              v.mode !== "summary" &&
-              businessAction(
-                "预览上传文件",
-                "preview",
-                false,
-                !v.input_dir ? "请选择复盘文件夹。" : "",
-              )}
-            {action("打开输出目录", openOutput)}
-          </div>
-        </Frame>
+          </>
+        )}
+        {!summary && v.pdf_path && (
+          <p className="muted input-notice">
+            {pdfDate.path !== pdfPath
+              ? "正在识别报告日期"
+              : pdfDate.date
+                ? `报告日期 ${pdfDate.date}`
+                : "未能识别报告日期，请核对 PDF"}
+          </p>
+        )}
+        <div className="page-actions">
+          {businessAction(labels[v.mode] ?? "开始执行")}
+          {summary &&
+            v.mode !== "summary" &&
+            businessAction("预览上传文件", "preview", false)}
+          {action("打开输出目录", openOutput)}
+        </div>
         {summary && preview && (
           <Frame title={`待上传文件预览（${count}）`}>
             {count === 0 && <p>未找到可上传文件，请核对复盘目录。</p>}
@@ -816,6 +672,7 @@ export function PageForms(props: Props) {
         {action(
           section ? "添加电价文件" : "添加文件",
           () => void choose("files", false, true, ["xlsx"]),
+          "files",
         )}
         {!section && (
           <Button disabled={busy || props.matching} run={autoMatch}>
@@ -860,19 +717,14 @@ export function PageForms(props: Props) {
                 value={v.threshold}
                 onChange={(threshold) => update({ threshold })}
               />
-              <span className="muted">元/MWh，严格大于</span>
+              <span className="muted">元/MWh</span>
             </div>
           </Frame>
         ) : (
           path("output_dir", "输出目录", true, "选择目录")
         )}
         <div className="page-actions">
-          {businessAction(
-            "开始分析",
-            "run",
-            true,
-            !selectedFiles.length ? "请至少添加一个输入文件。" : "",
-          )}
+          {businessAction("开始分析")}
           {action(section ? "打开结果目录" : "打开输出目录", openOutput)}
         </div>
         {section && (
@@ -967,7 +819,7 @@ export function PageForms(props: Props) {
       </>
     );
     body = (
-      <Frame title={market ? "输入" : "报告设置"}>
+      <>
         {inner}
         {!market && (
           <div className="form-options">
@@ -988,33 +840,17 @@ export function PageForms(props: Props) {
           </div>
         )}
         <div className="page-actions">
-          {businessAction(
-            market ? "生成日报" : reportLabel,
-            "run",
-            true,
-            market
-              ? reportSources.some(([field]) => !v[field])
-                ? `请选择${reportSources
-                    .filter(([field]) => !v[field])
-                    .map(([, label]) => label)
-                    .join("、")}。`
-                : !v._report_date
-                  ? "报告日期尚未识别，请检查 D 日收益表。"
-                  : ""
-              : !v.fetch_data && !v.generate_word
-                ? "请选择至少一项报告操作。"
-                : "",
-          )}
+          {businessAction(market ? "生成日报" : reportLabel)}
           {market &&
             action(v.manual_market ? "查看已补录数据" : "手动填写数据", manual)}
           {action("打开输出目录", openOutput)}
         </div>
-      </Frame>
+      </>
     );
   } else if (id === "group-upload" || id === "private-batch-upload") {
     const group = id === "group-upload";
     body = (
-      <Frame title={group ? "待上传文件" : "上传单元与文件"}>
+      <>
         {group ? (
           v._summary && <p>{v._summary}</p>
         ) : (
@@ -1077,6 +913,7 @@ export function PageForms(props: Props) {
                 !group,
                 group ? ["xlsx", "xls"] : ["xlsx", "xls", "csv", "pdf", "zip"],
               ),
+            "files",
           )}
           {!group &&
             !!selectedFiles.length &&
@@ -1101,20 +938,9 @@ export function PageForms(props: Props) {
               上传至 {v.unit}，共 {selectedFiles.length} 个文件
             </span>
           )}
-          {businessAction(
-            "开始上传",
-            "run",
-            true,
-            group
-              ? !v._selection
-                ? "请添加可识别的能销文件。"
-                : ""
-              : !selectedFiles.length
-                ? "请至少添加一个上传文件。"
-                : "",
-          )}
+          {businessAction("开始上传")}
         </div>
-      </Frame>
+      </>
     );
   }
   return (

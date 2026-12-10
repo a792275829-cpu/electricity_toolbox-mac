@@ -54,6 +54,22 @@ class WebUITests(unittest.TestCase):
         result = self.service.call("prepare_task", dict(request, field_feedback=True))
         self.assertEqual(result["field_error"]["field"], "start_date")
 
+    def test_prepare_task_locates_missing_form_choices(self):
+        cases = (
+            ("spot-price", {}, "guihu_selected"),
+            ("power-benefit", {}, "guihu_selected"),
+            ("transaction-info", {"workbook": ""}, "workbook"),
+            ("private-batch-upload", {}, "files"),
+            ("section-analysis", {"files": [str(self.data / "missing.xlsx")]}, "files"),
+            ("report", {"fetch_data": False, "generate_word": False}, "fetch_data"),
+        )
+        for tool, values, field in cases:
+            with self.subTest(tool=tool):
+                result = self.service.call("prepare_task", {
+                    "tool_id": tool, "values": values, "field_feedback": True,
+                })
+                self.assertEqual(result["field_error"]["field"], field)
+
     def test_credential_save_is_private_and_cancels_old_verification(self):
         self.service.call('ui.credentials.save', {'username':'fixture-user','password':'fixture-secret'})
         ui = self.service._web_ui

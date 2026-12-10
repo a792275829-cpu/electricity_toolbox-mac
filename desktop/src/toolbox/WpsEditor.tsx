@@ -615,7 +615,6 @@ export function WpsEditor({
     index: number;
     draft: Values;
   } | null>(null);
-  const [browserStatus, setBrowserStatus] = useState("尚未检查浏览器连接");
   const [login, setLogin] = useState({ state: "unknown", message: "尚未检查" });
   const [checkingAction, setCheckingAction] = useState<"" | "login" | "status">(
     "",
@@ -655,21 +654,23 @@ export function WpsEditor({
         operation: JSON.stringify({}),
         selected_indexes: "1",
       });
-      setBrowserStatus(wpsConnectionStatus(result));
       if (result.state === "logged_in") setConnectionOpen(false);
-      setLogin({
+      const next = {
         state: result.state ?? "unknown",
-        message: result.message ?? "检查完成",
-      });
+        message: result.message ?? wpsConnectionStatus(result),
+      };
+      setLogin(next);
+      return next;
     } catch (error) {
-      setBrowserStatus("浏览器连接失败");
-      setLogin({ state: "unknown", message: String(error) });
+      const next = { state: "unknown", message: String(error) };
+      setLogin(next);
+      return next;
     } finally {
       setCheckingAction("");
     }
   }
   async function apply(previewOnly = false) {
-    if (!selected.length) {
+    if (!selection.length) {
       await message("请先选择配置，再预览或写入。", {
         title: "未选择配置",
         kind: "warning",
@@ -677,6 +678,16 @@ export function WpsEditor({
       return;
     }
     setOperationError("");
+    const session =
+      login.state === "logged_out" ? login : await status("status");
+    if (session.state !== "logged_in") {
+      setConnectionOpen(true);
+      await message(session.message, {
+        title: "WPS 登录状态",
+        kind: "warning",
+      });
+      return;
+    }
     try {
       const result = await execute(previewOnly ? "preview" : "run", {
         config: JSON.stringify(config),
@@ -748,6 +759,7 @@ export function WpsEditor({
                 ["cdp", "连接已打开的浏览器"],
               ]}
               value={config.browser_mode}
+              disabled={busy || !!checkingAction}
               onChange={(browser_mode) => {
                 void persist({ browser_mode });
                 setLogin({ state: "unknown", message: "尚未检查" });
@@ -760,6 +772,7 @@ export function WpsEditor({
               field="cdp_url"
               label="浏览器连接地址"
               value={config.cdp_url}
+              disabled={busy || !!checkingAction}
               onChange={(cdp_url) => {
                 setLogin({
                   state: "unknown",
@@ -791,7 +804,6 @@ export function WpsEditor({
             >
               {checkingAction === "status" ? "检查中…" : "刷新登录状态"}
             </Button>
-            <span className="muted">{browserStatus}</span>
           </div>
         </Frame>
       </details>
@@ -926,32 +938,10 @@ export function WpsEditor({
           onEdit={edit}
         />
         <div className="wps-execution">
-          {(!selection.length || login.state !== "logged_in") && (
-            <p id="wps-run-reason" className="muted">
-              {!selection.length
-                ? "请先选择写入配置。"
-                : login.state === "logged_out"
-                  ? "请在浏览器中登录 WPS，随后刷新登录状态。"
-                  : "请确认浏览器已登录 WPS。"}
-            </p>
-          )}
-          {!!selection.length && (
-            <span className="muted">
-              已选 {selection.length} 个配置，共{" "}
-              {selection.reduce((sum, row) => sum + row.regions.length, 0)}{" "}
-              个写入区域
-            </span>
-          )}
-          <span className="toolbar-spacer" />
           <Button
             id="wps-writer-action-preview"
             data-action="preview"
-            disabled={busy || !selection.length || login.state === "logged_out"}
-            aria-describedby={
-              !selection.length || login.state !== "logged_in"
-                ? "wps-run-reason"
-                : undefined
-            }
+            disabled={busy || !!checkingAction}
             run={() => {
               void apply(true);
             }}
@@ -961,12 +951,7 @@ export function WpsEditor({
           <Button
             id="wps-writer-action-run"
             data-action="run"
-            disabled={busy || !selection.length || login.state === "logged_out"}
-            aria-describedby={
-              !selection.length || login.state !== "logged_in"
-                ? "wps-run-reason"
-                : undefined
-            }
+            disabled={busy || !!checkingAction}
             primary
             run={() => {
               void apply();

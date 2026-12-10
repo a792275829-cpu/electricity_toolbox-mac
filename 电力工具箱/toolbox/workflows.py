@@ -78,8 +78,11 @@ def required_path(p, key, *, directory=False, exists=True):
 
 def selected_files(p):
     if not p.get("files"):
-        raise ValueError("请至少选择一个文件")
-    return [required_path({"file": v}, "file") for v in p["files"]]
+        raise FieldValidationError("files", "请至少选择一个文件")
+    try:
+        return [required_path({"file": v}, "file") for v in p["files"]]
+    except FieldValidationError as error:
+        raise FieldValidationError("files", str(error)) from error
 
 
 def number(value, label, minimum=0):
@@ -138,17 +141,19 @@ def plan(paths, tool_id, action, p):
     elif tool_id == "power-benefit":
         workbooks = [required_path(p, key + "_workbook") for key in ("guihu", "tuolian", "haifeng") if p[key + "_selected"]]
         if not workbooks:
-            raise ValueError("请至少选择一个工作簿")
+            raise FieldValidationError("guihu_selected", "请至少选择一个场站。")
         for path in workbooks:
             if path.suffix.lower() != ".xlsx" or sum(station in path.name for station in ("归湖", "鮀莲", "海风")) != 1:
                 raise ValueError("文件名必须包含且仅包含归湖、鮀莲或海风中的一个名称，并使用 .xlsx 格式")
         if any("海风" in path.name for path in workbooks) and optional_start is None:
-            raise ValueError("海风覆盖更新必须填写开始日期")
+            raise FieldValidationError("start_date", "海风覆盖更新必须填写开始日期")
         return [(commands.power_benefit(paths, workbooks, day("end_date"), start_date=optional_start,
                 create_backup=p["create_backup"], overwrite=p["overwrite"]),
                 paths.power_benefit_update_dir)]
     elif tool_id == "spot-price":
         selected = [(k, v) for k, v in [("guihu", "归湖"), ("tuolian", "鮀莲"), ("haifeng", "海风")] if p[k + "_selected"]]
+        if not selected:
+            raise FieldValidationError("guihu_selected", "请至少选择一个场站。")
         workbooks = {label: required_path(p, key + "_workbook") for key, label in selected}
         if len(set(workbooks.values())) != len(workbooks):
             raise ValueError("已选场站不能选择同一个工作簿")
@@ -163,13 +168,16 @@ def plan(paths, tool_id, action, p):
         if source == output:
             raise ValueError("输出不能覆盖输入")
         if p["mode"] == "upload" and not output.is_file():
-            raise ValueError("仅上传需要已生成的报价容量 Excel")
+            raise FieldValidationError("output_path", "仅上传需要已生成的报价容量 Excel")
         p["output_path"] = str(output)
         return [(commands.daily_pdf(paths, source, output, p["mode"]), paths.daily_pdf_parser_dir)]
     elif tool_id == "market-report":
         sources = [required_path(p, key) for key in ("day_report", "previous_report", "d2_report")]
         from .market_report_dates import report_date_from_day_report
-        report_day = report_date_from_day_report(sources[0])
+        try:
+            report_day = report_date_from_day_report(sources[0])
+        except ValueError as error:
+            raise FieldValidationError("day_report", str(error)) from error
         command = [py, str(paths.market_report_runner), report_day.isoformat(),
                    "--day-report", str(sources[0]), "--previous-report", str(sources[1]), "--d2-report", str(sources[2])]
         if str(p.get("manual_market", "")).strip():
@@ -190,7 +198,7 @@ def plan(paths, tool_id, action, p):
                 command.append("--save-data-summary")
             command_list.append((command, paths.report_scripts_dir))
         if not command_list:
-            raise ValueError("请至少选择一个任务")
+            raise FieldValidationError("fetch_data", "请至少选择一项报告操作。")
         return command_list
     elif tool_id == "guangdong-price":
         normalize_date_input(str(p["run_date"]))

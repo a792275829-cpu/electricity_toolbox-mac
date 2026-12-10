@@ -44,7 +44,7 @@ function Credentials({
   latest.current = pair;
   const [show, setShow] = useState(false);
   const [state, setState] = useState<any>({
-    text: "填写账号密码后自动保存",
+    text: "",
     kind: "neutral",
   });
   useEffect(() => onStatus(state.text), [onStatus, state.text]);
@@ -225,12 +225,14 @@ function Credentials({
       </div>
       <div className="account-actions">
         <Check label="显示密码" value={show} onChange={setShow} />
-        <span
-          className={`account-status ${state.kind ?? "neutral"}`}
-          role="status"
-        >
-          {state.text}
-        </span>
+        {state.text && (
+          <span
+            className={`account-status ${state.kind ?? "neutral"}`}
+            role="status"
+          >
+            {state.text}
+          </span>
+        )}
       </div>
       {state.running && (
         <Button
@@ -509,8 +511,10 @@ function LogConsole({
     ? contents.split("\n").filter((line) => line.includes(query))
     : [];
   const trimmed = text.trimEnd();
+  const showLog = busy || !!trimmed;
   const summary =
     trimmed.slice(trimmed.lastIndexOf("\n") + 1) || "暂无运行日志";
+  if (!showLog && !status && task?.state !== "failed") return null;
   return (
     <div
       className={`task-console ${tool.id === "wps-writer" ? "wps-log" : ""}`}
@@ -545,50 +549,54 @@ function LogConsole({
       {!busy && task?.state === "failed" && (
         <div className="error">
           <p role="alert">{task.error || "任务执行失败"}</p>
-          <Button run={() => setExpanded(true)}>查看运行日志</Button>
+          {showLog && (
+            <Button run={() => setExpanded(true)}>查看运行日志</Button>
+          )}
         </div>
       )}
-      <div className="log-toolbar">
-        <span>运行日志</span>
-        <span className="log-summary" title={summary}>
-          {summary}
-        </span>
+      {showLog && (
+        <div className="log-toolbar">
+          <span>运行日志</span>
+          <span className="log-summary" title={summary}>
+            {summary}
+          </span>
 
-        <Button
-          run={() => {
-            const errors = text
-              .split("\n")
-              .filter((line) =>
-                /错误|失败|Error|Exception|Traceback/.test(line),
+          <Button
+            run={() => {
+              const errors = text
+                .split("\n")
+                .filter((line) =>
+                  /错误|失败|Error|Exception|Traceback/.test(line),
+                );
+              if (!errors.length) {
+                setCopyStatus("未发现错误行");
+                return;
+              }
+              void copyText(errors.join("\n")).then(
+                () => setCopyStatus(`已复制 ${errors.length} 行`),
+                () => setCopyStatus("复制失败"),
               );
-            if (!errors.length) {
-              setCopyStatus("未发现错误行");
-              return;
-            }
-            void copyText(errors.join("\n")).then(
-              () => setCopyStatus(`已复制 ${errors.length} 行`),
-              () => setCopyStatus("复制失败"),
-            );
-          }}
-        >
-          复制错误
-        </Button>
-        <Button
-          aria-expanded={inlineOpen}
-          run={() => setInlineOpen((open) => !open)}
-        >
-          {inlineOpen ? "收起日志" : "展开日志"}
-        </Button>
-        <Button
-          run={() => {
-            setCopyStatus("");
-            setExpanded(true);
-          }}
-        >
-          查找/导出
-        </Button>
-      </div>
-      {inlineOpen && (
+            }}
+          >
+            复制错误
+          </Button>
+          <Button
+            aria-expanded={inlineOpen}
+            run={() => setInlineOpen((open) => !open)}
+          >
+            {inlineOpen ? "收起日志" : "展开日志"}
+          </Button>
+          <Button
+            run={() => {
+              setCopyStatus("");
+              setExpanded(true);
+            }}
+          >
+            查找/导出
+          </Button>
+        </div>
+      )}
+      {showLog && inlineOpen && (
         <pre ref={inlineLogRef} className="inline-log" tabIndex={0}>
           {text.trim() ? contents : "暂无运行日志"}
         </pre>
@@ -681,8 +689,6 @@ export function ToolboxApp({
       return "online-energy";
     }
   });
-  const [navQuery, setNavQuery] = useState("");
-  const navSearchRef = useRef<HTMLInputElement>(null);
   const [matching, setMatching] = useState(false);
   const [forms, setForms] = useState<Record<string, Values>>({});
   const formsRef = useRef(forms);
@@ -694,14 +700,10 @@ export function ToolboxApp({
   const [narrow, setNarrow] = useState(
     () => window.matchMedia("(max-width: 1250px)").matches,
   );
-  const [railOverride, setRailOverride] = useState<boolean | null>(null);
-  const rail = railOverride ?? !narrow;
+  const [rail, setRail] = useState(false);
   useEffect(() => {
     const breakpoint = window.matchMedia("(max-width: 1250px)");
-    const resize = (event: MediaQueryListEvent) => {
-      setNarrow(event.matches);
-      setRailOverride(null);
-    };
+    const resize = (event: MediaQueryListEvent) => setNarrow(event.matches);
     breakpoint.addEventListener("change", resize);
     return () => breakpoint.removeEventListener("change", resize);
   }, []);
@@ -868,10 +870,10 @@ export function ToolboxApp({
       refreshFlight.current = null;
     }
   }, []);
-  const running = tasks.some((task) => !terminal(task));
+  const runningCount = tasks.filter((task) => !terminal(task)).length;
   const polling =
     !!boot &&
-    (running ||
+    (runningCount > 0 ||
       Object.values(pending).some(Boolean) ||
       !!updatePanel?.downloading ||
       !!updatePanel?.installing ||
@@ -920,7 +922,9 @@ export function ToolboxApp({
     const values = { ...formsRef.current[toolId], ...override };
     if (toolId === current && page.current) {
       page.current
-        .querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-field]")
+        .querySelectorAll<
+          HTMLInputElement | HTMLSelectElement
+        >("input[data-field], select[data-field]")
         .forEach((input) => {
           const key = input.dataset.field!;
           if (input instanceof HTMLInputElement && input.type === "checkbox")
@@ -940,16 +944,24 @@ export function ToolboxApp({
       ]),
     );
     Object.assign(accepted, override);
+    if (toolId === "group-upload" && action === "run" && !values._selection) {
+      if (page.current?.dataset.tool === toolId)
+        setFormError({ field: "files", message: "请添加可识别的能销文件。" });
+      return null;
+    }
     if (
-      (await call<boolean>("ui.requires_credentials", {
-        tool_id: toolId,
-        action,
-        values: accepted,
-      })) &&
-      !(await flush.current(true))
+      toolId === "daily-pdf-parser" &&
+      action === "run" &&
+      values.mode === "upload" &&
+      values.pdf_path &&
+      !values.output_path
     ) {
-      setRailOverride(true);
-      throw new Error("账号尚未保存，请在辅助面板填写账号和密码。");
+      if (page.current?.dataset.tool === toolId)
+        setFormError({
+          field: "output_path",
+          message: "请选择已有报价容量 Excel。",
+        });
+      return null;
     }
     setPending((previous) => ({ ...previous, [toolId]: true }));
     try {
@@ -963,6 +975,17 @@ export function ToolboxApp({
         if (page.current?.dataset.tool === toolId)
           setFormError(prepared.field_error);
         return null;
+      }
+      if (
+        (await call<boolean>("ui.requires_credentials", {
+          tool_id: toolId,
+          action,
+          values: accepted,
+        })) &&
+        !(await flush.current(true))
+      ) {
+        setRail(true);
+        throw new Error("账号尚未保存，请在辅助面板填写账号和密码。");
       }
       if (
         prepared.confirmation &&
@@ -1061,7 +1084,9 @@ export function ToolboxApp({
   function navigate(id: string) {
     const patch: Values = {};
     page.current
-      ?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-field]")
+      ?.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement
+      >("input[data-field], select[data-field]")
       .forEach((input) => {
         const key = input.dataset.field!;
         if (input instanceof HTMLInputElement && input.type === "checkbox")
@@ -1130,21 +1155,18 @@ export function ToolboxApp({
     const unlistenUpdate = listen("toolbox-check-updates", () => {
       void checkUpdatesRef.current();
     });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        navSearchRef.current?.focus();
-        navSearchRef.current?.select();
-      } else if (event.key === "Escape" && narrow && rail) {
-        setRailOverride(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
       void unlistenClose.then((dispose) => dispose());
       void unlistenUpdate.then((dispose) => dispose());
     };
+  }, []);
+  useEffect(() => {
+    if (!narrow || !rail) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRail(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [narrow, rail]);
   useEffect(() => {
     if (current !== "section-analysis") return;
@@ -1209,6 +1231,10 @@ export function ToolboxApp({
     if (boot && !sample) void fetchUpdate();
   }, [boot, sample, fetchUpdate]);
   async function checkUpdates() {
+    if (sample) {
+      setUpdatePanel({ error: "离线样例不连接更新服务。" });
+      return;
+    }
     setUpdatePanel({ checking: true });
     const status = await fetchUpdate();
     setUpdatePanel((previous: any) => (previous?.checking ? status : previous));
@@ -1258,7 +1284,7 @@ export function ToolboxApp({
       try {
         await call("updates.abort");
       } catch {}
-      setUpdatePanel({ release, error: String(error), status: String(error) });
+      setUpdatePanel({ release, error: String(error) });
     } finally {
       updateJob.current = null;
     }
@@ -1326,15 +1352,6 @@ export function ToolboxApp({
     else if (toolStates.get(item.tool_id) !== "running")
       toolStates.set(item.tool_id, item.state);
   }
-  const normalizedQuery = navQuery.trim().toLowerCase();
-  const visibleCatalog = normalizedQuery
-    ? boot.catalog.filter(
-        (item) =>
-          item.name.toLowerCase().includes(normalizedQuery) ||
-          item.category.toLowerCase().includes(normalizedQuery) ||
-          (item.description ?? "").toLowerCase().includes(normalizedQuery),
-      )
-    : boot.catalog;
   const values = forms[current] ?? {};
   const active = tasks.find(
     (task) => task.tool_id === current && !terminal(task),
@@ -1349,11 +1366,13 @@ export function ToolboxApp({
     !!pending[current] ||
     !!updatePanel?.downloading ||
     !!updatePanel?.installing;
-  const update = (patch: Values) =>
+  const update = (patch: Values) => {
+    if (formError) setFormError(null);
     setForms((previous) => ({
       ...previous,
       [current]: { ...previous[current], ...patch },
     }));
+  };
   async function openOutput() {
     const selected = { ...values };
     page.current
@@ -1434,33 +1453,12 @@ export function ToolboxApp({
             </Button>
           )}
         </div>
-        <div className="sidebar-search">
-          <input
-            ref={navSearchRef}
-            type="search"
-            aria-label="搜索工具模块"
-            placeholder="搜索模块… (⌘K)"
-            value={navQuery}
-            onChange={(event) => setNavQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setNavQuery("");
-                event.currentTarget.blur();
-              } else if (event.key === "Enter" && visibleCatalog.length) {
-                navigate(visibleCatalog[0].id);
-              }
-            }}
-          />
-        </div>
         <nav aria-label="工具模块">
-          {!visibleCatalog.length && (
-            <p className="empty-records">未找到匹配模块</p>
-          )}
-          {[...new Set(visibleCatalog.map((item) => item.category))].map(
+          {[...new Set(boot.catalog.map((item) => item.category))].map(
             (category) => (
               <section key={category}>
                 <h2>{category}</h2>
-                {visibleCatalog
+                {boot.catalog
                   .filter((item) => item.category === category)
                   .map((item) => {
                     const state = toolStates.get(item.id);
@@ -1493,9 +1491,6 @@ export function ToolboxApp({
         className={`tool-page ${current === "wps-writer" ? "wps-page" : ""}`}
         data-tool={current}
         id="tool-page"
-        onInput={() => {
-          if (formError) setFormError(null);
-        }}
       >
         {(hostError ||
           error ||
@@ -1521,9 +1516,6 @@ export function ToolboxApp({
         <h1 id={`tool-heading-${current}`}>
           {current === "wps-writer" ? "WPS 写入工具" : tool.name}
         </h1>
-        {tool.description && (
-          <p className="page-description">{tool.description}</p>
-        )}
         {formError && (
           <p
             id="tool-form-error"
@@ -1657,7 +1649,7 @@ export function ToolboxApp({
                     : ""
           }
           task={active ?? recentTask}
-          busy={busy}
+          busy={!!active || !!pending[current]}
           cancellable={!!active?.cancellable && active.state !== "cancelling"}
           cancel={() => {
             if (active) void cancel(active.id);
@@ -1668,7 +1660,7 @@ export function ToolboxApp({
         <div
           className="rail-backdrop"
           aria-hidden="true"
-          onClick={() => setRailOverride(false)}
+          onClick={() => setRail(false)}
         />
       )}
       <aside id="toolbox-rail" className="toolbox-rail" hidden={!rail}>
@@ -1678,7 +1670,6 @@ export function ToolboxApp({
             <p className="empty-records">暂无运行记录</p>
           ) : (
             <>
-              <p className="muted">共 {tasks.length} 条记录</p>
               <ul className="task-list" aria-label="运行记录">
                 {(allTasks ? orderedTasks : orderedTasks.slice(-12)).map(
                   (task) => (
@@ -1775,20 +1766,15 @@ export function ToolboxApp({
           className="quiet"
           aria-controls="toolbox-rail"
           aria-expanded={rail}
-          run={() => setRailOverride(!rail)}
+          run={() => setRail(!rail)}
         >
-          {rail ? "收起辅助面板" : "展开辅助面板"}
+          {runningCount > 0
+            ? `辅助面板 · ${runningCount} 运行中`
+            : rail
+              ? "收起辅助面板"
+              : "展开辅助面板"}
         </Button>
-        <Button
-          className="version"
-          aria-label={`版本 v${boot.version}，检查更新`}
-          run={() => {
-            if (sample) setUpdatePanel({ error: "离线样例不连接更新服务。" });
-            else void checkUpdates();
-          }}
-        >
-          版本 v{boot.version}
-        </Button>
+        <span className="version">v{boot.version}</span>
         {dev && (
           <Button
             className="quiet"
@@ -1836,15 +1822,17 @@ export function ToolboxApp({
               <pre className="release-notes">
                 {updatePanel.release.notes ?? updatePanel.release.body ?? ""}
               </pre>
-              <progress
-                aria-label="更新进度"
-                max={1}
-                value={updatePanel.progress ?? 0}
-              />
-              <p role="status">
-                {updatePanel.status ??
-                  "开始更新后将自动下载、校验、退出并安装，再重新启动工具箱；配置和数据保留。日常优先使用增量补丁。"}
-              </p>
+              {(updatePanel.downloading || updatePanel.installing) && (
+                <>
+                  <progress
+                    aria-label="更新进度"
+                    max={1}
+                    value={updatePanel.progress ?? 0}
+                  />
+                  <p role="status">{updatePanel.status}</p>
+                </>
+              )}
+              {updatePanel.error && <p role="alert">{updatePanel.error}</p>}
               <footer className="update-actions">
                 <Button
                   run={() => {

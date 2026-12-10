@@ -63,6 +63,28 @@ describe("all original business routes are reachable in React", () => {
     const tool = tools.find((tool) => tool.id === "wps-writer")!;
     expect(render(tool)).not.toContain("覆盖非空单元格");
   });
+  it("keeps blank forms actionable while flattening single-section pages", () => {
+    const grouped = [
+      "guangdong-price",
+      "trade-analysis",
+      "section-analysis",
+      "wps-writer",
+    ];
+    for (const tool of tools) {
+      const html = render(tool);
+      const action = html.match(
+        /<button[^>]*data-action="(?:run|predict)"[^>]*>/,
+      )?.[0];
+      expect(action, tool.id).toBeDefined();
+      expect(action, tool.id).not.toMatch(/\bdisabled(?:=|[ >])/);
+      expect(html.includes('class="tb-frame '), tool.id).toBe(
+        grouped.includes(tool.id),
+      );
+      expect(html, tool.id).not.toMatch(
+        /写入映射|固定映射|更新口径|wps-run-reason/,
+      );
+    }
+  });
   for (const tool of tools) {
     it(`${tool.id}: exposes business operations and the appropriate login entrance`, () => {
       const html = render(tool);

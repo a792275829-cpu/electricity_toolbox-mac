@@ -69,25 +69,6 @@
   margin-bottom: 6px;
   flex-shrink: 0;
 }
-.sidebar-search {
-  margin-bottom: 6px;
-  flex-shrink: 0;
-}
-.sidebar-search input {
-  width: 100%;
-  height: 28px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.sidebar-search input:focus {
-  border-color: var(--accent);
-}
 .toolbox-sidebar nav {
   overflow: auto;
   min-height: 0;
@@ -162,13 +143,7 @@
   font-size: 20px;
   line-height: 28px;
   min-height: 25px;
-  margin-bottom: 4px;
-}
-.page-description {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 18px;
-  margin-bottom: 12px !important;
+  margin-bottom: 12px;
 }
 .tool-page input,
 .tb-modal input,
@@ -458,10 +433,6 @@
   color: var(--muted);
   font-size: 12px;
 }
-.verbatim {
-  white-space: pre-wrap;
-  line-height: 14px !important;
-}
 .file-list-container {
   display: flex;
   flex-direction: column;
@@ -721,7 +692,8 @@
   font-size: 12px;
 }
 .toolbox-status .version {
-  color: var(--accent);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .sample-indicator {
   padding: 2px 8px;
@@ -940,6 +912,7 @@
 }
 .wps-execution {
   display: flex;
+  justify-content: flex-end;
   gap: 6px;
   align-items: center;
   min-height: 40px;
@@ -1163,27 +1136,6 @@
   flex: 0 0 auto;
 }
 
-.market-mapping {
-  width: 100%;
-  margin-top: 12px;
-  border-collapse: collapse;
-}
-.market-mapping caption {
-  text-align: left;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.market-mapping :is(th, td) {
-  border-bottom: 1px solid var(--border);
-  padding: 5px 8px;
-  text-align: left;
-  vertical-align: top;
-}
-.market-mapping th {
-  color: var(--muted);
-  background: #f2f5f7;
-}
-.market-mapping :is(th, td):is(:first-child, :last-child),
 .tool-page input[data-field$="_date"] {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -1220,12 +1172,6 @@
 }
 .wps-configurations .tb-tree tr.selected {
   background: var(--selection);
-}
-.wps-execution > span:first-child {
-  flex: 1 1 250px;
-}
-.wps-execution > .toolbar-spacer {
-  display: none;
 }
 .wps-targets {
   flex-shrink: 0;
@@ -1288,9 +1234,6 @@
 .workflow-details > summary {
   cursor: pointer;
 }
-.workflow-details .verbatim {
-  margin-top: 6px;
-}
 .work-file-list,
 .upload-plan-group {
   margin-block: 8px;
@@ -1348,6 +1291,10 @@
   justify-self: start;
 }
 
+.tool-page [aria-invalid="true"] {
+  outline: 2px solid var(--danger);
+  outline-offset: 1px;
+}
 .field-error,
 .date-error {
   color: var(--danger);
@@ -1355,11 +1302,6 @@
 }
 .date-error {
   flex-basis: 100%;
-}
-.business-action {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
 }
 .diagnostic-summary {
   white-space: pre-wrap;
