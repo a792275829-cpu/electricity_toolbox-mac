@@ -13,4 +13,4 @@
 | 500kV 断面与拓扑 | `section_schema.py`、`section_topology.py`、`section_basemap.py`、`section_annotation_geometry.py`、`section_prelabel.py`、`section_vision_review.py`、`section_maintenance.py`、`topology_web.py` | 拓扑契约、节点库编辑、底图与标注几何、预标注/视觉校对、检修采集与本地拓扑编辑会话 |
 | WPS / 金山文档 | `wps_browser.py`、`wps_config.py`、`wps_paths.py`、`wps_service.py`、`wps_urls.py`、`wps_values.py`、`wps自动/` | 专用 Chrome/CDP 生命周期、配置读写、区域数值映射、在线写入与回读校验 |
 
-更详细的业务边界与回归约定见 [tooling/README.md](../tooling/README.md#业务与模块边界)。
+更详细的业务边界与回归约定见 [tooling/README.md](../tooling/README.md#模块与发布边界)。

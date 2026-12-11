@@ -59,7 +59,6 @@
 │   ├── market_report_dates.py    # 市场日报日期推断
 │   ├── review_classification.py  # 复盘目录自动归类
 │   └── upload_service.py         # 上传类任务辅助服务
-├── docs/                         # 历史性能测量、设计与计划记录（见 docs/README.md）
 └── tests/                        # 目录、契约、服务、任务与工作流测试
 ```
 
@@ -83,5 +82,3 @@
 ```bash
 .venv/bin/python tooling/run_tests.py --suite toolbox
 ```
-
-历史性能测量、设计与计划索引见 [docs/README.md](docs/README.md)。

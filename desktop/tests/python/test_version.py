@@ -144,6 +144,16 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(version.check(), "v0.1.3")
             self.assertEqual((self.root / "CHANGELOG.md").read_text(), self.history)
 
+    def test_update_changelog_trims_to_recent_three_releases(self):
+        version.set_version("0.1.4", ["版本 0.1.4 变更。"], "2026-10-19")
+        version.set_version("0.1.5", ["版本 0.1.5 变更。"], "2026-10-20")
+        version.set_version("0.1.6", ["版本 0.1.6 变更。"], "2026-10-21")
+        text = (self.root / "CHANGELOG.md").read_text()
+        self.assertIn("## [0.1.6]", text)
+        self.assertIn("## [0.1.5]", text)
+        self.assertIn("## [0.1.4]", text)
+        self.assertNotIn("## [0.1.3]", text)
+
 
 if __name__ == "__main__":
     unittest.main()

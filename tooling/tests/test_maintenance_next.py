@@ -379,6 +379,36 @@ r.run(['fixture'],report=Path({str(report)!r}))
         ]
         self.assertEqual(orphans, [], '发现孤儿文档（无上游链接）：\n' + '\n'.join(orphans))
 
+    def test_markdown_size_and_changelog_budgets(self):
+        """长期防膨胀守卫：控制 AGENTS、README 体积、CHANGELOG 版本数并拦截历史快照散落。"""
+        agents_bytes = (ROOT / 'AGENTS.md').stat().st_size
+        self.assertLessEqual(agents_bytes, 10240, f'AGENTS.md 超出 10 KB 预算：{agents_bytes} B')
+
+        changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
+        releases = re.findall(r'^## \[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}$', changelog, re.M)
+        self.assertLessEqual(
+            len(releases), 3, f'CHANGELOG.md 仅保留最新 3 个正式版本，当前有 {len(releases)} 个'
+        )
+
+        # 仅对业务字段口径极密集的早报 README 放宽至 20 KB
+        readme_budget_overrides = {
+            '每日生产经营情况汇报自动生成工具/README.md': 20480,
+        }
+        violations = []
+        date_re = re.compile(r'20\d{2}-\d{2}-\d{2}')
+        for rel in self._tracked_markdown_files():
+            parts = Path(rel).parts
+            if 'superpowers' in parts:
+                violations.append(f'禁止保留历史 superpowers 目录文档：{rel}')
+            if date_re.search(Path(rel).name) and 'docs' not in parts:
+                violations.append(f'带日期的阶段快照文档须放入 docs/ 并登记索引：{rel}')
+            if Path(rel).name == 'README.md':
+                limit = readme_budget_overrides.get(rel, 16384)
+                size = (ROOT / rel).stat().st_size
+                if size > limit:
+                    violations.append(f'{rel} 超出体积预算（{size} B > {limit} B）')
+        self.assertEqual(violations, [], '\n'.join(violations))
+
 
 if __name__ == '__main__':
     unittest.main()

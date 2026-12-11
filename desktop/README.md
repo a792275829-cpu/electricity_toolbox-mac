@@ -1,129 +1,71 @@
 # Tauri 桌面版
 
-桌面版分为两层：Tauri + WebView / React 主界面（覆盖 16 个业务页面、任务中心、账号管理、运行诊断、日志、手动市场补录与 WPS 配置器）以及独立 Python 业务服务（`service_bridge.py` + `ToolboxService`）。Tauri 负责单实例、系统托盘、窗口生命周期和 JSON-lines 通信，耗时业务在独立工作进程中执行。当前仅维护 Apple 芯片 Mac（macOS 14+），不包含 Intel Mac。
-
-启动和重新打开时后台检查 GitHub 正式版，发现新版在左侧栏显示「有新版本」入口，可从系统托盘或 `⌘K` 手动检查。点击「开始更新」后优先下载增量补丁，在临时副本中还原并校验完整应用，再生成安装镜像自动安装并重启；补丁不适用时自动回退完整 DMG。
+桌面版采用两层架构：Tauri + WebView/React 主界面（16 个业务页、任务中心、账号、诊断、日志、每日工作流与 WPS 配置器）与独立 Python 业务服务（`service_bridge.py` + `ToolboxService`）。仅维护 Apple 芯片 Mac（macOS 14+），架构与目录规范见 [桌面文档索引](docs/README.md)。
 
 ## 日常操作
 
-- `⌘K` 打开「查找工具或操作」，可切到任意工具、查看当前工具说明、检查更新或打开每日工作流。也可从 macOS 菜单栏的「工具」进入。按 `⌘Enter` 执行当前页已经启用的主操作，按 `⌘.` 开合辅助面板。
-- 从 Finder 将文件拖到对应的输入项。只有一个可用输入项时可以拖到页面空白处。拖入文件只填写参数。
-- 辅助面板的任务中心把最新记录放在顶部。点开记录可查看该次产物和日志，失败时可按该次参数重试。清空已完成只隐藏本次会话中的终态记录。窗口失焦时，业务任务结束可通过 macOS 通知显示状态。深色外观跟随系统设置。
-- 在「每日工作流」设置基准日 D。下载目录按文件名匹配 D、D-1、D-2 的清分文件，也可以手动替换。可选步骤为上网电量、交易分析、市场表、交易系统信息、功率收益、现货价格、早报及复盘汇总上传。沿用各工具当前字段与原日期口径。复盘目录默认使用 D+1 的 `~/Desktop/日常工作/复盘/<月>-<日>`。
-- 流程启动前检查所选步骤的输入。涉及已有业务表、早报输出、复盘归类或上传，会在相应步骤显示目标并确认。关闭面板后流程可继续，失败时暂停并保存进度。可重新打开面板、重试或跳过当前步骤。重启后若上次写入的结果未知，先核对业务工作簿或网站再重试或跳过。
+- **快捷键**：`⌘K` 打开命令面板（切工具、看说明、查更新、开每日工作流），`⌘Enter` 执行主操作，`⌘.` 开合辅助面板。
+- **拖拽与文件记忆**：支持从 Finder 拖入文件填写参数；文件选择按字段保存在本机数据目录并重启回填（私有数据批量上传每次重选）。
+- **任务与外观**：任务中心最新置顶，支持单次产物/日志查看、按原参数重试与清空本次终态记录；窗口失焦完成时发 macOS 通知；深色模式跟随系统。
+- **每日工作流**：以基准日 `D` 自动匹配下载目录的 `D`/`D-1`/`D-2` 清分文件，顺序编排 8 个高频工具；涉及覆盖、写表或上传时逐项确认，支持跳过、关闭面板后台继续及失败后断点续跑。
+- **日志与日期**：每页可筛选/复制/保存近期日志；日期框支持日历弹层、手填与键盘方向键/`Page Up`/`Page Down` 选择。
 
-## 日常维护
+## 源码调试与验证模式
 
-日常界面调试使用 `00_启动/源码调试版.command`（或 `00_启动/电力工具箱.command`），直接运行当前工作副本及根目录 `.venv`。涉及 Tauri 生命周期或离线样例验收时，可运行 `00_启动/源码调试版.command --webview-ui-sample`。修改共用的 Rust 价格后端后，先执行 `.venv/bin/python native/price-xlsx/build.py`。
-
-禁止把调试源码复制到正式版用户目录的 `app/` 或已安装 `.app`。正式版提示“检测到本地源码修改”时，按[启动故障恢复约定](docs/startup-recovery.md)备份并恢复发行源码；该文档同时记录后续恢复入口的改进要求。
-
-首次开发需要 Node 22、Rust stable 和 Xcode Command Line Tools。启动器会按需通过 `setup_macos.command` 初始化根目录 `.venv`，通过 `npm ci` 安装前端依赖，再运行 `npm run dev` 编译 Tauri 外壳并启动应用。修改已加载的 Python 服务后重启应用，脚本任务在下一次运行时读取业务脚本源码。
-
-接收电脑安装发行包即可使用，内置 Python 3.11.15、Node 22.18.0（随 Playwright 轮子）、Playwright 1.55.0 和 Chromium。浏览器登录和网站取数仍需要网络。
-
-## WebView / React 源码调试版
-
-双击 `00_启动/源码调试版.command` 打开完整 WebView 界面。窗口标题为“电力工具箱 · 源码调试版”，底栏显示“真实业务模式”，默认进入“WPS 写入工具”。清能网站账号填写完整后自动保存并在后台验证，任务执行时自动建立或复用各工具会话。账号验证或当前工具最近一次任务提示需要人工验证时，右侧账号区显示“打开登录窗口”，打开当前工具的独立会话。失败后可“重试验证”，验证期间可“停止验证”；检修登录与 WPS 登录保留在各自页面。登录态、配置和浏览器目录按工具隔离。
-
-若离线样例窗口仍在运行，先退出样例，再双击真实业务入口。离线窗口标题为“WebView 离线样例”，底栏明确显示“离线样例”；它用于验收，不用于真实登录、上传或写入。
-
+首次开发需 Node 22、Rust stable 与 Xcode Command Line Tools（启动器按需初始化 `.venv` 与 `npm ci`）。修改 Rust 价格后端后先跑 `.venv/bin/python native/price-xlsx/build.py`；禁止向正式版 `app/` 或 `.app` 复制调试代码。
 
 ```bash
+# 真实业务模式（默认进入 WPS 写入工具）
 ./00_启动/源码调试版.command
-# 不联网的验收模式
+# 离线验收模式（仅允许运行最多 3 天的上网电量样例，不联网、不上传）
 ./00_启动/源码调试版.command --webview-ui-sample
-```
-
-完整 React 界面覆盖 16 个页面，包含双月日期选择、任务中心、账号、诊断、日志、手动市场数据及 WPS 配置／区域编辑器。业务继续调用原 `ToolboxService`、任务引擎、解析器及写入逻辑。
-
-辅助面板默认收起。点击底栏的辅助面板按钮可查看任务、账号与诊断，有任务运行时按钮显示数量。启动需要账号的任务时，若账号未填写完整，辅助面板自动展开。真实业务模式启动后在后台检查新版，有新版时侧栏显示“有新版本”。也可以在托盘菜单中选择“检查更新”。离线样例不连接更新服务。
-
-每个工具显示最近的运行日志。展开后可按关键词筛选、复制或保存当前保留的记录，较早记录超出上限时会标明。运行中显示已用时间，任务提供确定进度时显示进度值。点击日期框打开日历，也可直接手填。日期范围从开始框打开时依次选起止日期，从结束框打开时可直接调整结束日期。在日期框按方向键 ↓ 可进入日历，然后用方向键或 Page Up／Page Down 选日期。
-
-文件选择按字段保存在当前模式的本机数据中，重启后自动回填。多选列表保留移除和清空后的结果。私有数据批量上传每次启动时重新选择文件。
-
-两种模式均使用独立应用标识 `com.electricity.toolbox.webview-ui`，仅在 debug 构建启用。数据分别位于 `~/Library/Application Support/com.electricity.toolbox/development/data/webview-ui/data/` 和 `webview-ui-sample/data/`，不读取正式版账号与浏览器状态。真实模式需要自行填写账号和业务文件；样例模式仅允许运行上网电量导出（最多 3 天），其他页面可查看和编辑本地配置。样例模式不会登录网站或上传业务数据。
-
-右下角“重启源码版”会先保存完整账号、检查任务和未应用的接线图编辑，然后以当前模式重新启动源码调试入口及业务服务。源码开发环境用于界面调试，实际安装请使用发行包。
-
-离线样例 AX 验收（需先启动 `--webview-ui-sample` 窗口）：
-
-```bash
-.venv/bin/python tooling/webview_ui_audit.py --pid <logs/webview-ui-process.json 中的 ui_pid>
-```
-
-AX 验收要求控制端已有 macOS 辅助功能权限，只允许操作离线样例窗口；检查 16 页导航、日期读写、取消、真实样例 Excel 回读、WPS 区域弹窗及侧栏开合，输出 `logs/ui-replica/summary.json`。不通过 DOM 注入替代系统操作。真实网站登录、上传、在线 WPS 写入和安装更新需另行业务验收。历史验证与覆盖边界见 [桌面文档索引](docs/README.md)。
-
-## WebView / React 导出页试用
-
-在仓库根目录运行：
-
-```sh
+# 单页导出试点模式（仅 debug 构建）
 ./00_启动/Tauri开发版.command --webview-pilot
 ```
 
-这个试用模式用于单独验证 React“导出上网电量”页面，使用应用标识 `com.electricity.toolbox.webview-pilot`，业务解释器使用根 `.venv`。
+- 调试模式数据隔离在 `~/Library/Application Support/com.electricity.toolbox/development/data/`（按 `webview-ui` / `webview-ui-sample` / `webview-pilot` 分目录），不触碰正式版账号与浏览器状态。
+- 右下角“重启源码版”会先保存账号并检查运行中任务与未应用的接线图编辑再重启；离线样例与真实模式不可混用，切换前先退出旧窗口。
+- 正式版如遇“检测到本地源码修改”，按 [启动故障恢复](docs/startup-recovery.md) 处理。
 
-试用默认离线：开始、结束日期由原业务目录提供默认值，通过原 `prepare_task` 校验；开始导出走现有 Tauri → Python JSON 通信、任务引擎、独立工作进程、取消和日志。用模拟接口数据走原导出器的校验、换算和 Excel 写入，重新打开核对“汇总”表中的汕头原值、清远实际和 D+2 计划电量。每次最多导出 3 天，反向日期立即拒绝；开始导出在任务运行时禁用，取消完成后恢复。不会读取实际账号、登录网站或修改已有业务工作簿。
+### macOS AX 自动化验收
 
-数据位于 `~/Library/Application Support/com.electricity.toolbox/development/data/webview-pilot/data/`。样例结果位于其中的 `上网电量抓取/输出/<本次任务标识>/上网电量汇总_YYYY-MM-DD.xlsx`，每次使用新目录；页面可直接打开输出目录和生成文件。配置、数据、浏览器与正式版隔离；试用入口仅在 Rust debug 构建中生效，不属于正式发布功能。
+需控制端具备辅助功能权限，仅操作离线样例窗口（不通过 DOM 注入替代系统操作）：
 
-打开窗口后，用第二个终端从仓库根目录执行真实 macOS AX 验收：
-
-```sh
+```bash
+# 完整 16 页离线样例验收（先启动 --webview-ui-sample）
+.venv/bin/python tooling/webview_ui_audit.py --pid <logs/webview-ui-process.json 中的 ui_pid>
+# 导出页试点验收（先启动 --webview-pilot）
 .venv/bin/python tooling/webview_accessibility_audit.py
 ```
 
-脚本从 `logs/webview-pilot-process.json` 读取当前试用 PID，也支持 `--pid PID`。控制端必须已有辅助功能权限；脚本不修改系统授权。它编译本地 Swift AX 客户端，经真实系统接口读写日期、点击按钮、检查状态、取消任务，然后读取实际生成的两份工作簿；不使用 DOM 注入或浏览器模拟来代替原生操作。WebKit 的稳定 DOM 标识通过 `AXDOMIdentifier` 读取，并检查同次及跨任务一致性。
-
-全部通过返回 0；结果为 `logs/webview-accessibility-summary.json`，完整 AX 树为 `logs/webview-ax-*.json`。当前首个页面六项主验收和反向日期／取消两项附加验收通过；这不代表其他模块、真实登录取数或所有 macOS 版本已经验证。测量与限制见[试用验证记录](docs/2026-11-17-webview-accessibility.md)。
-
 ## 构建、发布与应用内更新
 
-本地构建命令、资源包裁剪（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py`）、GitHub Actions 正式发布步骤、增量补丁策略与安装包体积测量均统一维护在 [打包与发布说明](../packaging/tauri/README.md)。
+本地构建命令、资源包裁剪、GitHub Actions 正式发布步骤、增量补丁策略与体积测量均统一维护在 [打包与发布说明](../packaging/tauri/README.md)。
 
-桌面端客户端与用户侧要点：
+- 发行版仅分发 Apple 芯片 DMG、`.dmg.sha256`、`update-manifest.json` 与 `.patch.tar.xz`（内置 Python 3.11、Node 22、Playwright 与 Chromium），采用 ad-hoc 签名，首次打开可能需在系统“隐私与安全性”允许。
+- 启动或手动检查更新时请求 GitHub `/releases/latest`（遇 403/429 自动回退正式版页面检测，无需客户端令牌），自动选择总下载量最小的升级路径；补丁不适用、旧应用被改或校验失败时自动回退完整 DMG（取消不回退）。
 
-- 仅发布 Apple 芯片 macOS 完整 DMG、`.dmg.sha256`、`update-manifest.json` 与增量补丁（`.patch.tar.xz`）；采用 ad-hoc 签名，首次打开可能需在系统“隐私与安全性”中允许。
-- 客户端启动或手动检查更新时请求 GitHub `/releases/latest`（遇 HTTP 403/429 自动回退正式版页面检测，无需客户端令牌），自动选择总下载量最小且小于完整包的升级路径；补丁不适用、旧应用被修改或校验失败时自动回退完整 DMG（用户取消不回退）。
+## 数据、安装与更新行为
 
-## 数据与更新行为
+### 数据目录
 
-发行版从应用资源中运行内置环境，用户目录使用以下结构：
+用户目录位于 `~/Library/Application Support/com.electricity.toolbox/`，分 `app/`（清单托管源码）、`data/`（账号、各工具独立 profile/总表/输出）、`samples/`、`state/`、`backups/`、`logs/`、`cache/`，详见 [目录约定](docs/directory-layout.md)。WPS 默认的 3 项配置及 39 个写入区域来自 `wps自动/wps_excel_to_kdocs_config.defaults.json`，升级保留用户本机配置。
 
-- `app/`：清单管理的业务源码。
-- `data/`：账号配置、各工具独立登录态／profile、数据总表和输出。
-- `samples/`：全部模块的独立测试样例。
-- `state/`、`backups/`、`logs/`、`cache/`：更新记录、备份、日志和缓存。
+### 首次安装与旧版迁移
 
-用户目录为 `~/Library/Application Support/com.electricity.toolbox`。开发版直接执行仓库源码，使用根目录下 `development/data/`，与已安装版本分开。业务模块的中文名称、相对路径、输出文件名及原版源码启动方式保留。
+打开 DMG，退出正在运行的旧工具箱，双击“安装到我的应用程序.command”（或手动拖入 `~/Applications`）。安装器安装到 `~/Applications/电力工具箱.app`、验签并自动启动，无需管理员权限；替换失败自动回滚。旧 PKG 版迁移一次即可保留原用户数据目录，确认正常后可手动删除 `/Applications` 旧副本并更新 Dock 快捷方式。
 
-WPS 的 3 项写入配置及 39 个写入区域作为功能默认配置随软件打包，首次安装写入 `data/wps自动/wps_excel_to_kdocs_config.json`。升级保留已有本机配置；新电脑需要重新选择本地来源文件并登录 WPS。默认业务配置维护在源码的 `wps自动/wps_excel_to_kdocs_config.defaults.json`，不包含账号、Cookie、浏览器 profile 或旧电脑的文件路径。
+### DMG 更新行为
 
-首次新版启动会按旧安装清单迁移原 `workspace/`，备份并修正内部绝对路径，失败回滚。更新仅替换 `app/` 的清单文件，保留 `data/` 和 `samples/`；本地源码修改仍阻止覆盖。完整目录职责及迁移说明见 [目录约定](docs/directory-layout.md)。
-
-## 首次安装与旧版迁移
-
-打开 DMG，先退出所有正在运行的工具箱，再双击“安装到我的应用程序.command”。它使用包内 Python 将应用安装到 `~/Applications/电力工具箱.app`，验证应用签名后自动打开，不调用系统安装器或管理员授权。也可手动拖入个人用户目录的 Applications 文件夹。安装器拒绝覆盖其他应用或较新版本，替换失败时恢复旧应用；若恢复也失败，保留备份供恢复。
-
-旧 PKG 版从 DMG 迁移一次。`~/Library/Application Support/com.electricity.toolbox` 继续使用，账号、独立登录态、业务数据和样例保留。`/Applications` 的旧副本不会自动删除；确认新版运行正常后可手动删除旧副本，并更新 Dock 或桌面快捷方式，今后从 `~/Applications` 启动。
-
-## DMG 更新行为
-
-点击“开始更新”后，自动保存账号设置并阻止新业务任务，后台下载增量补丁或完整 DMG；核对大小、SHA-256、镜像完整性、应用标识、版本和签名。下载可取消，取消不会触发完整包回退。校验通过后，独立安装进程就绪才自动退出旧程序；安装进程等待旧进程结束，再安装到 `~/Applications/电力工具箱.app` 并重新打开。原配置、登录态、业务数据和样例保留，后续无需继续操作。
-
-安装器拒绝替换运行中的应用，替换失败时回滚；准备失败时恢复原界面，退出后安装失败会记录诊断并尝试重新打开保留的应用。0.1.12 及更早更新器需要按旧提示完成一次升级，之后才具备全自动流程。首次从 DMG 安装仍可双击镜像中的安装命令。DMG 内部包含运行所需 `.app`，它不作为独立附件发布。
+点击“开始更新”后自动保存账号并阻止新任务，后台下载增量补丁或完整 DMG 并核对大小、SHA-256、镜像完整性、应用标识、版本与签名；校验通过后由独立安装进程等待旧进程退出，再替换 `~/Applications/电力工具箱.app` 并重启，全程保留配置、登录态与业务数据（0.1.12 及更早版本需按旧提示升级一次）。
 
 ## 验证
 
 ```sh
-python -m unittest discover -s desktop/tests/python -v
+.venv/bin/python -m unittest discover -s desktop/tests/python -v
 cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
 npm --prefix desktop test
 npm --prefix desktop run web:build
 ```
 
-源码桌面启动使用独立开发数据。正常退出会先等待写入任务收尾，后台断连后仍可用关闭窗口或 Cmd+Q 退出。
-
-真实取数、账号登录、Excel/WPS 写入、上传和 Mac 安装／更新，需要对应系统和有效账号进行业务验收。自动测试不会向生产网站上传测试数据。
+真实取数、登录、Excel/WPS 写入、上传及跨 Mac 安装/更新须在目标环境与有效账号下业务验收；自动测试不向生产网站写入数据。

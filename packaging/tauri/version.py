@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # GitHub Release 只呈现要点，避免把逐条开发记录整段贴上去。
 MAX_HIGHLIGHTS = 6
 MAX_HIGHLIGHT_CHARS = 120
+# CHANGELOG 仅保留最近 3 个正式版本，避免长期迭代导致单文件膨胀；更早版本以 GitHub Releases 与 Git 历史为准。
+MAX_CHANGELOG_RELEASES = 3
 
 
 def release_changes(version):
@@ -100,7 +102,16 @@ def update_changelog(version, notes, date=None, highlights=()):
     first = re.search(r"^## ", content, re.M)
     position = first.start() if first else len(content.rstrip()) + 2
     content = content[:position].rstrip() + "\n\n" + section + content[position:]
+    content = _trim_release_history(content, MAX_CHANGELOG_RELEASES)
     return path, content.rstrip() + "\n"
+
+
+def _trim_release_history(content, keep=MAX_CHANGELOG_RELEASES):
+    """仅保留最新 keep 个正式版本段，移除更早版本记录。"""
+    releases = list(re.finditer(r"^## \[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}$", content, re.M))
+    if len(releases) <= keep:
+        return content
+    return content[:releases[keep].start()].rstrip() + "\n"
 
 
 def check(tag=None):

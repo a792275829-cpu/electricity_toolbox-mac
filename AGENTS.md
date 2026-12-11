@@ -2,90 +2,58 @@
 
 ## 默认执行方式
 
-- 当前仓库仅维护 macOS 版，不再添加或恢复 Windows 专用启动器、安装器、打包流程和系统适配。
-
-- 对修改、安装、配置、修复类请求，默认直接实施，不先输出方案文档；需要解释取舍时，结论在前、细节在后。
-- 只有业务口径、覆盖范围或破坏性操作存在实质歧义时才询问用户；其余小问题自行检查并处理。
-- 优先复用仓库已有的解析、计算、登录、写入和 GUI 适配逻辑，不创建功能重复的旁路实现。
-- 用户给出的中文字段名、日期口径、工作表名、单元格范围、文件路径和输出文件名均视为精确契约，不要擅自改写或推断。
-- 最终汇报先给结论和验证数字（测试计数、体积、回读值），再列改动文件与未解决问题；细节压成表格或短列表，不粘贴完整日志。
+- 仅维护 macOS Apple 芯片版（已移除 Tk 界面与 Windows 适配，不再恢复）。
+- 修改、安装、配置、修复类请求默认直接实施，不先输出方案文档；仅在业务口径、覆盖范围或破坏性操作有实质歧义时询问。
+- 优先复用已有解析、计算、登录、写入与桌面适配逻辑，不建重复旁路。
+- 用户给出的中文字段名、日期口径、工作表名、单元格范围、文件路径和输出文件名视为精确契约，不得擅自改写。
+- 汇报结论和验证数字在前（测试计数、体积、回读值），改动文件与未决项压成短表/短列表，不粘贴完整日志。
 
 ## 仓库与改动边界
 
-- 本仓库是 Tauri WebView/React 桌面端加多个 Python 业务工具与少量 Node 工具的 macOS 工作区（已移除 Tk 界面，不再维护 Tk），不当作单一 Python 包处理。公共逻辑只写在 `toolbox_shared/` 包内，根目录不再放实现模块；调用方统一 `from toolbox_shared.<模块> import ...`，包内按 `__file__` 推导工作区路径用 `toolbox_shared.storage.WORKSPACE_ROOT`，模块身份与旧脚本适配规则见 `tooling/README.md` 的「业务与模块边界」。
-- 修改前运行 `git status --short`，记录并保留用户已有改动；只编辑当前任务所需的文件，不清理、不覆盖、不顺带格式化无关文件。
-- 生成物、登录态、浏览器 profile、真实配置和本地缓存不得加入版本控制。
-- 根目录存在 `.codegraph/` 时，定位代码先用 `codegraph explore "<问题或符号>"`，更新索引用 `codegraph sync .`，不要重新初始化。
-- 修改现有功能前先查调用方、测试和 GUI 入口，避免只修脚本而漏掉工具箱页面或启动路径。
-- 完成源码更新及必要验证后，默认提交本次改动并同步 `origin/main`，回读远端确认一致；同步失败须说明原因和未同步内容。
-- 只维护最新 `main` 工作副本，保留提交历史与版本标签；清理旧源码副本及已合并分支时，混有配置、登录态、业务数据或样例的目录只清程序源码，保留这些本地文件。`.worktrees/`、`.archive/`、`.toolbox/` 由工具维护，不要手工整理或删除，工作区清理统一走 `tooling/clean_workspace.py`。本地不长期保留已发布的完整安装包（GitHub Releases 是权威副本，本地副本必然过期），`dist/` 只为从未发布过的本地构建保留一份；打包暂存只保留可复用的运行时目录（构建目标未变时由清理脚本保留），其余一律由清理脚本回收。
+- 架构为 Tauri WebView/React 桌面端 + 独立 Python/Node 业务工具。公共逻辑只放 `toolbox_shared/`（`from toolbox_shared.<模块> import ...`，工作区根用 `toolbox_shared.storage.WORKSPACE_ROOT`），根目录不放实现模块；模块索引见 `toolbox_shared/README.md`，边界细则见 `tooling/README.md`。
+- 修改前先跑 `git status --short`，保留用户已有改动；只改当前任务所需文件，不顺带格式化无关代码。
+- 生成物、登录态、浏览器 profile、真实配置和缓存不得入 Git。
+- 存在 `.codegraph/` 时，定位代码先用 `codegraph explore "<问题或符号>"`，更新索引用 `codegraph sync .`。
+- 修改现有功能前查调用方、测试和桌面入口，避免漏改界面或启动路径。
+- 完成源码更新及验证后，默认提交并同步 `origin/main`，回读远端确认一致；失败须说明原因。
+- 只维护最新 `main` 工作副本，工作区清理统一走 `tooling/clean_workspace.py`，不手工删改 `.worktrees/`、`.archive/`、`.toolbox/`。`dist/` 仅按白名单保留未发布本地构建，已发布安装包以 GitHub Releases 为权威副本。
 
 ## 启动与依赖
 
-- 项目 Python 环境以根目录 `.venv` 为准；不要把个人机器上的绝对解释器路径写入代码。
-- macOS 初始化入口是 `./setup_macos.command`，GUI 启动入口是 `./00_启动/电力工具箱.command`。
-- 保持“复制整个文件夹到另一台 Mac 后可初始化并运行”的可移植目标。
-- 界面调试统一使用 `00_启动/源码调试版.command` 打开 WebView，涉及 Tauri 生命周期时使用 `00_启动/Tauri开发版.command`；仅修改当前仓库源码，禁止向正式版用户目录的 `app/` 或已安装 `.app` 复制调试代码。开发数据由启动器通过 `TOOLBOX_DATA_ROOT` 指向 `~/Library/Application Support/com.electricity.toolbox/development/data` 下对应的模式目录，不在仓库内，也不要让它回落到正式目录。
-- 正式版因本地源码冲突无法启动时，先保留第一条异常、冲突清单和安装记录，按 `desktop/docs/startup-recovery.md` 备份、校验并恢复发行源码；不得伪造安装清单、关闭冲突保护或清空用户数据。恢复后回读发行清单校验源码，并实际重启验证主界面。
-- 路径处理使用 `pathlib.Path` 和脚本／仓库相对定位，打开目录走平台适配逻辑，保持跨 Mac 可移植；不要为省事引入平台专用调用（如 `os.startfile`、`explorer`）。
-- Node/npm 依赖只应作用于实际需要它们的子工具，不得变成所有 Python 工具的强制前置条件。
+- Python 环境以根目录 `.venv` 为准，代码中不写个人绝对解释器路径。
+- 初始化：`./setup_macos.command`；启动：`./00_启动/电力工具箱.command`；源码界面调试：`00_启动/源码调试版.command`；Tauri 生命周期调试：`00_启动/Tauri开发版.command`。保持跨 Mac 可移植，路径用 `pathlib.Path` 相对定位，Node 仅作用于需要的子工具。
+- 仅修改仓库源码，禁止向正式版用户目录 `app/` 或已安装 `.app` 复制调试代码；开发数据由 `TOOLBOX_DATA_ROOT` 隔离在 `~/Library/Application Support/com.electricity.toolbox/development/data`。
+- 正式版源码冲突无法启动时，按 `desktop/docs/startup-recovery.md` 备份、校验、恢复并重启验证；不得伪造安装清单、关闭冲突保护或清空用户数据。
 
 ## Excel 与数据任务
 
-- 修改映射前必须确认并显式保留：来源日期口径（如 `D`、`D-1`、`D-2`）、目标工作表、日期匹配方式、目标列范围、字段顺序和覆盖规则。
-- 报表名称不能唯一确定字段时，不要猜测；先从真实模板、现有代码或用户提供的精确字段表确认。
-- 优先按标签、日期或表头定位，避免在模板可能漂移时新增脆弱的固定行号。
-- 默认不覆盖用户原始工作簿；真实验证应使用副本或明确指定的输出文件。
-- 涉及 Excel 写入时，脚本退出码为 `0` 不足以证明成功；必须重新打开输出文件并回读关键单元格，核对值、字段顺序和必要的数字格式。
-- 百分比、日期时间、空值和已有单元格覆盖行为必须同时验证底层值与显示格式。
-- 用户明确要求“执行真实写入”时，在针对性测试通过后完成真实工作簿写入和回读，不得只做模拟测试。
+- 修改映射前须确认并保留：来源日期口径（`D`、`D-1`、`D-2` 等）、目标工作表、日期匹配方式、目标列范围、字段顺序与覆盖规则；不靠报表名称猜测字段。
+- 优先按标签、日期或表头定位，避免新增脆弱固定行号。
+- 默认不覆盖原始工作簿；Excel 写入后必须重新打开回读关键单元格的值、字段顺序、空值/覆盖行为及显示格式（百分比、日期时间）。要求“真实写入”时必须在针对性测试后完成真实写入与回读。
 
 ## 浏览器、登录态与并发
 
-- `上网电量抓取`、`市场表更新`、`集团每日上传` 等工具必须各自使用独立的 `auth_state.json`、锁文件和 `.browser-profile/`。
-- 不得为了复用登录而把多个可并行工具重新指向同一登录态或 profile 目录。
-- 修改登录、锁或 profile 逻辑时，检查所有消费者并做跨工具回归；验证退出后没有遗留锁文件。
-- 凭据、Cookie、登录态和真实配置只保存在 Git 忽略的本地文件中，日志和最终回复不得输出敏感内容。
-- 登录或网页自动化故障应保留第一条有效异常、退出码和复现命令；用户报告新 traceback 时按新的具体故障重新定位根因。
+- `上网电量抓取`、`市场表更新`、`集团每日上传` 等工具各自独占 `auth_state.json`、锁文件和 `.browser-profile/`，不得共享。
+- 修改登录/锁/profile 逻辑须跨工具回归并确认退出无遗留锁文件；日志和回复不得泄露凭据、Cookie 或敏感业务数据。
+- 网页自动化故障保留首条有效异常、退出码和复现命令。
 
 ## 验证策略
 
-- 采用“最小充分验证”，先运行与改动最相关的测试，再按风险扩大范围。
-- 文案或小范围 GUI 修改：至少完成模块导入或页面创建 smoke test。
-- 计算、解析、映射修改：运行针对性测试，并用小型或真实样本核对结果。
-- 登录、真实写入、安装、并发和跨 Mac 改动：运行端到端流程，并检查实际产物或持久化状态。
-- 完整验证用 `.venv/bin/python tooling/run_tests.py --native --report logs/tests.json`（与 CI 同一入口，先跑 `native/price-xlsx/build.py` 准备 Rust 后端）；针对性单测从 `电力工具箱/` 目录运行：`PYTHONPATH=.. .venv/bin/python -m unittest tests.test_xxx`。
-- 启动器 smoke test 使用：`TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command`。
-- 修改依赖或启动流程时，运行 `./setup_macos.command` 或等价的 `.venv` 导入检查，并验证启动器实际可用。
-- 测试被环境、权限或外部服务阻塞时，明确报告未验证部分及具体原因，不要把部分成功表述成全部完成。
-
-## 输出与交付
-
-- 用户要求生成脚本、工作簿、报告或其他文件时，交付可直接使用的结果，不只提供操作说明。
-- 输出文件名应稳定、可辨识，并避免覆盖输入；最终回复给出绝对路径。
-- 报告验证证据时优先给出关键计数、关键单元格回读值、测试摘要或真实运行结果，不粘贴冗长完整日志。
+- 采用最小充分验证：先跑最相关单测，再按风险扩大。完整验证（与 CI 同一入口）：先 `.venv/bin/python native/price-xlsx/build.py`，再 `.venv/bin/python tooling/run_tests.py --native --report logs/tests.json`；针对性单测在 `电力工具箱/` 下跑 `PYTHONPATH=.. .venv/bin/python -m unittest tests.test_xxx`；启动冒烟用 `TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command`。
+- 测试被环境/权限/外部服务阻塞时如实报告未验证部分及原因，不把部分成功表述为全部完成。
 
 ## 文档
 
-- 根 `README.md` 只放全局内容：项目简介、DMG 与源码安装、启动、账号与登录、输出位置、迁移、代理、常见问题和测试；工具的操作步骤、字段口径、写入口径和故障处理写在该工具目录的 `README.md`，根 README 只保留索引链接。
-- 修改工具行为时同步该工具的模块 README；改动安装、登录、公共模块、打包发布或测试入口时，同步根 `README.md`、`toolbox_shared/README.md`、`电力工具箱/README.md`、`tooling/README.md`、`desktop/README.md`、`packaging/tauri/README.md` 中对应的一处（构建、发布、增量补丁与体积细则单一收敛在 `packaging/tauri/README.md`），不要在多处各写一份操作步骤。
-- 模块 README 描述当前行为，不写“取消／移除／上一版改成”这类变更史；历史设计、计划和性能测量放各自的 `docs/`（跨模块路线图放根 `docs/`），并在该目录 `README.md` 标注状态与失效提示。
-- 文档里的路径、命令、默认值必须能在仓库中验证；`tooling/tests/test_maintenance_next.py` 自动守卫 `config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号、`docs/` 索引完整性、孤儿文档以及根 README 与 `catalog.py` 16 工具的一致性。
-- 新增工具目录时要同时提供该模块的 `README.md`，并在根 README 的索引表中登记；新增其他受版本控制的 `.md` 必须从对应入口文档链接可达。
+- 单一事实源：根 `README.md` 只放全局说明与 16 工具索引；工具操作与写入口径在各自 `README.md`；公共模块索引在 `toolbox_shared/README.md`；构建/发布/补丁/体积细则单一收敛在 `packaging/tauri/README.md`；跨模块路线图在 `docs/README.md`。不要在多处复写操作步骤。
+- 活跃文档只写当前行为，不堆变更史；历史研发记录放对应 `docs/` 并在 `docs/README.md` 标注状态，已完结的旧实验/计划以 Git 历史留底，不长期留在工作树。
+- `tooling/tests/test_maintenance_next.py` 自动守卫：`config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号、`docs/` 索引完整性、孤儿文档、根 README 与 `catalog.py` 16 工具一致性，以及文档体积预算（`AGENTS.md` ≤ 10 KB、普通工程/模块 README ≤ 16 KB、`CHANGELOG.md` ≤ 3 个已发布版本）。
 
 ## 安装包体积与压缩
 
-- 体积一律以 `.app` 的 `du -sk` 比较；DMG 是发行物不是尺子，单次数字受分块压缩影响（同内容 UDZO 波动可达约 20 MiB），不足以判断收益。
-- 发布 DMG 固定用 LZMA（`desktop/python/installer_image.py` 的 `RELEASE_FORMAT`，即 `hdiutil -format ULMO`），不要退回 `hdiutil` 默认的 `UDZO`：默认是 zlib 1 级，同内容比 LZMA 大约 165 MiB。不会被下载的本地产物（应用内增量更新重建的镜像）用 `LOCAL_FORMAT`（ULFO），否则每次更新都多等约 2.5 分钟。
-- 减包只做在打包阶段（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py` 一类），仓库里的源文件、原始字体和总表保持不动；每项裁剪都要给出等价性证据（特征矩阵相等、渲染像素对比、运行时校验），并在缺依赖时退回完整资源而不是中断构建。
-- 不为体积牺牲运行行为：不删 `chromium_headless_shell`（headless 启动 0.12→0.21 秒、单浏览器 255→743 MiB）、不对 `500kV断面分析/接线图.png` 做有损量化（锚点定位依赖像素）、不删 sklearn／scipy（电价预测硬依赖）。
-- 报告体积改动时给出 `.app` 与 DMG 的前后值和验证结论；完整测量数据与复现方法写进 `packaging/tauri/README.md` 的「安装包体积控制」。本文件只保留决策口径、禁止项和判断取舍所必需的数字。
+- 体积比较一律以 `.app` 的 `du -sk` 为准（DMG 分块压缩波动大）。发布 DMG 固定用 LZMA（`desktop/python/installer_image.py` 的 `RELEASE_FORMAT` / `ULMO`，比默认 `UDZO` 小约 165 MiB）；本地增量重建镜像用 `LOCAL_FORMAT`（`ULFO`）。
+- 减包只在打包阶段执行（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py`），不动仓库源文件，缺依赖时回退完整资源。禁止删 `chromium_headless_shell`、对 `500kV断面分析/接线图.png` 有损量化或删 sklearn/scipy。完整测量见 `packaging/tauri/README.md`。
 
 ## 版本与更新日志
 
-- 自动维护根目录 `CHANGELOG.md`：用 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "具体变更"` 同步版本和日志（多项变更重复传入 `--notes`，日期默认 Asia/Shanghai，历史记录必须保留）；开发期的零散条目写在顶部 `## 未发布` 段，`set` 时会并入新版本并整段移除。每条只写用户可见的变更与验证结果，逐次调试过程放提交信息或 `logs/`，单条控制在 200 个字符内。
-- GitHub Release 说明只呈现要点，不整段贴日志：在版本段写 `### 发布要点`（3～6 条、每条 ≤120 字），只讲用户可见变化、关键数字（体积、测试计数）和升级提示；`version.py set --highlight` 写入要点，`--release-notes` 只导要点，缺失时才回退整段。完整逐条记录、逐次调试与验证细节留在 `CHANGELOG.md`。
-- `CHANGELOG.md` 是逐版本内容的唯一来源，`packaging/tauri/release_notes.md` 只维护通用安装说明；发布前执行 `version.py check --tag vX.Y.Z --require-notes`，版本不一致或更新内容为空时禁止打包发布。已发布版本不得覆盖，下一次递增版本号。
-- 只发布 macOS Apple 芯片的完整 DMG 与 `.dmg.sha256`，加 `update-manifest.json` 和适用的 `.patch.tar.xz` 增量补丁；不发布独立 `.app`、`.app.tar.gz`、`.sig` 或旧 `latest.json`，也不恢复 PKG，构建产物与签名私钥不进入 Git。发布前跑完针对性测试，并用 `validate_installer.py` 核对安装包、补丁、索引与摘要后再发 GitHub 正式版。
-- 日常维护优先增量更新：为最近三个正式版本生成直达补丁并保留历史升级路径，客户端走总下载量最小且小于完整包的路径，缺少路径、旧应用被改动或补丁失败时自动回退完整 DMG（用户取消不触发回退）；跨主／次版本或 `--full-only` 的重大更新用完整包重设基线。发布补丁前必须用未改动的旧应用副本实际还原，核对文件／权限／符号链接与签名，禁止拿测试补丁当发行包；清理本地源码副本时不得删除旧版本发行附件与索引。
-- 具体操作细节以 `packaging/tauri/README.md` 为准：`dist/` 白名单与 `tooling/clean_workspace.py --keep`（默认 2 个版本）、`transfer_asset.py` 分片直传、`build_updates.py` 与 `delta_update.py` 的补丁生成和安装流程。本节只定规则。
+- 用 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更" --highlight "要点"` 同步版本与 `CHANGELOG.md`（每条 ≤ 200 字，要点 3–6 条、每条 ≤ 120 字）；`version.py set` 自动并入顶部 `## 未发布` 并将 `CHANGELOG.md` 裁剪为最新 3 个正式版本（更早历史以 GitHub Releases 与 Git 为准）。
+- 发布前须通过 `version.py check --tag vX.Y.Z --require-notes` 与 `validate_installer.py`；仅发布 Apple 芯片完整 DMG、`.dmg.sha256`、`update-manifest.json` 及 `.patch.tar.xz`（最近 3 版直达补丁，发布前须用未改动旧版实测还原验签），不发布独立 `.app`/`.sig`/`latest.json`/PKG。操作细则见 `packaging/tauri/README.md`。
