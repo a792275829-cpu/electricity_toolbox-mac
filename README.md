@@ -1,11 +1,24 @@
 <div align="center">
   <img src="desktop/assets/app-icon-256.png" width="96" height="96" alt="电力工作工具箱应用图标">
   <h1>电力工作工具箱</h1>
-  <p>在 Mac 上导出上网电量、更新市场表、生成日报和批量上传数据。</p>
-  <p><strong><a href="https://github.com/a792275829-cpu/electricity-toolbox-scripts/releases/latest">下载 Mac 版（DMG）</a></strong></p>
-  <p>适用于 macOS 14 及以上、配备 Apple 芯片的 Mac</p>
-  <p><a href="#安装与启动">安装指引</a> · <a href="#工具一览">全部工具</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="https://github.com/a792275829-cpu/electricity-toolbox-scripts/issues">问题反馈</a></p>
+  <p>面向电力业务同事的 macOS 桌面自动化工作台——上网电量导出、市场表更新、电价预测、日报生成与批量上传一站完成。</p>
+  <p>
+    <a href="https://github.com/a792275829-cpu/electricity_toolbox-mac/releases/latest"><img src="https://img.shields.io/github/v/release/a792275829-cpu/electricity_toolbox-mac?style=flat-square&amp;label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&amp;color=2563eb" alt="最新版本"></a>
+    <a href="https://github.com/a792275829-cpu/electricity_toolbox-mac/actions/workflows/desktop-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/a792275829-cpu/electricity_toolbox-mac/desktop-ci.yml?branch=main&amp;style=flat-square&amp;label=Desktop%20CI" alt="Desktop CI"></a>
+    <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-111827?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="macOS 14+ Apple Silicon">
+    <img src="https://img.shields.io/badge/Stack-Tauri%20%C2%B7%20React%20%C2%B7%20Python%20%C2%B7%20Rust-0f766e?style=flat-square" alt="技术栈">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"></a>
+  </p>
+  <p><strong><a href="https://github.com/a792275829-cpu/electricity_toolbox-mac/releases/latest">下载 Mac 正式版（Apple Silicon DMG）</a></strong></p>
+  <p><a href="#安装与启动">安装指引</a> · <a href="#工具一览">全部 16 个工具</a> · <a href="#系统架构">系统架构</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="CONTRIBUTING.md">贡献指南</a> · <a href="https://github.com/a792275829-cpu/electricity_toolbox-mac/issues">问题反馈</a></p>
 </div>
+
+## 核心特性
+
+- **开箱即用**：正式 DMG 内置 Python、Node 与 Chromium 运行时，双击安装器即可部署到 `~/Applications/电力工具箱.app`。
+- **16 工具一站集成**：覆盖数据采集、电价与断面分析、日报生成、集团上传与 WPS 写入，侧栏按业务场景分类。
+- **并发与数据安全**：统一管理清能账号，各工具独立维护登录态、锁文件与浏览器目录，支持并行运行与原子文件发布。
+- **应用内增量更新**：支持在应用内自动检测、校验并增量更新，完整保留配置、登录态与业务数据。
 
 ## 日常工作怎么用
 
@@ -25,7 +38,7 @@
 
 适用于 **macOS 14+、Apple 芯片 Mac**，日常业务通过 DMG 安装桌面版，内置 Python、Node 和 Chromium。
 
-1. 打开[最新发行页](https://github.com/a792275829-cpu/electricity-toolbox-scripts/releases/latest)，在 **Assets** 中下载以 `-apple-silicon.dmg` 结尾的文件。安装前退出正在运行的旧工具箱。
+1. 打开[最新发行页](https://github.com/a792275829-cpu/electricity_toolbox-mac/releases/latest)，在 **Assets** 中下载以 `-apple-silicon.dmg` 结尾的文件。安装前退出正在运行的旧工具箱。
 2. 打开 DMG，双击“安装到我的应用程序.command”。
 3. 安装器将应用装到 `~/Applications/电力工具箱.app` 并自动打开。
 
@@ -36,8 +49,8 @@
 运行源码桌面界面需要 Apple 芯片 Mac、macOS 14+、Python 3.11、Node.js/npm 和 Rust/Cargo。单独运行 Python 模块时，只有使用 Node 的子工具需要 Node。开发界面的数据保存在独立的 development 目录。
 
 ```bash
-git clone https://github.com/a792275829-cpu/electricity-toolbox-scripts.git
-cd electricity-toolbox-scripts
+git clone https://github.com/a792275829-cpu/electricity_toolbox-mac.git
+cd electricity_toolbox-mac
 ./setup_macos.command
 ./00_启动/电力工具箱.command
 ```
@@ -115,7 +128,17 @@ export HTTPS_PROXY=http://127.0.0.1:7897
 export HTTP_PROXY=http://127.0.0.1:7897
 ```
 
-任务日志和右侧“运行诊断”可用于排障。[提交问题](https://github.com/a792275829-cpu/electricity-toolbox-scripts/issues)时附首条有效错误、退出码与复现步骤，隐去账号、Cookie 和业务敏感数据。
+任务日志和右侧“运行诊断”可用于排障。[提交问题](https://github.com/a792275829-cpu/electricity_toolbox-mac/issues)时附首条有效错误、退出码与复现步骤，隐去账号、Cookie 和业务敏感数据；安全问题请走[安全政策](SECURITY.md)。
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    UI["Tauri + React 桌面端 (desktop/)"] -->|本地 RPC| SVC["Python 业务服务层与统一账号 (电力工具箱/ · toolbox_shared/)"]
+    SVC --> TOOLS["16 个独立业务工具 (独占登录态 · 锁 · Profile)"]
+    TOOLS --> EXCEL["Rust 原生加速 (native/price-xlsx/)"]
+    TOOLS --> WEB["Playwright Chromium · Node (在线取数 · 上传 · WPS)"]
+```
 
 ## 开发与验证
 
@@ -132,7 +155,7 @@ TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command
 .venv/bin/python tooling/run_tests.py --native --report logs/tests.json
 ```
 
-[工程手册与路线图](docs/README.md) · [桌面端与故障恢复](docs/desktop.md) · [构建与发布](docs/release.md) · [共享库与验证工具链](docs/engineering.md)
+[工程手册与路线图](docs/README.md) · [桌面端与故障恢复](docs/desktop.md) · [构建与发布](docs/release.md) · [共享库与验证工具链](docs/engineering.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
 
 ## 许可证
 
