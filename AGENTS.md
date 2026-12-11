@@ -10,7 +10,7 @@
 
 ## 仓库与改动边界
 
-- 架构为 Tauri WebView/React 桌面端 + 独立 Python/Node 业务工具。公共逻辑只放 `toolbox_shared/`（`from toolbox_shared.<模块> import ...`，工作区根用 `toolbox_shared.storage.WORKSPACE_ROOT`），根目录不放实现模块；模块索引见 `toolbox_shared/README.md`，边界细则见 `tooling/README.md`。
+- 架构为 Tauri WebView/React 桌面端 + 独立 Python/Node 业务工具。公共逻辑只放 `toolbox_shared/`（`from toolbox_shared.<模块> import ...`，工作区根用 `toolbox_shared.storage.WORKSPACE_ROOT`），根目录不放实现模块；模块索引与工程边界见 `docs/engineering.md`。
 - 修改前先跑 `git status --short`，保留用户已有改动；只改当前任务所需文件，不顺带格式化无关代码。
 - 生成物、登录态、浏览器 profile、真实配置和缓存不得入 Git。
 - 存在 `.codegraph/` 时，定位代码先用 `codegraph explore "<问题或符号>"`，更新索引用 `codegraph sync .`。
@@ -23,7 +23,7 @@
 - Python 环境以根目录 `.venv` 为准，代码中不写个人绝对解释器路径。
 - 初始化：`./setup_macos.command`；启动：`./00_启动/电力工具箱.command`；源码界面调试：`00_启动/源码调试版.command`；Tauri 生命周期调试：`00_启动/Tauri开发版.command`。保持跨 Mac 可移植，路径用 `pathlib.Path` 相对定位，Node 仅作用于需要的子工具。
 - 仅修改仓库源码，禁止向正式版用户目录 `app/` 或已安装 `.app` 复制调试代码；开发数据由 `TOOLBOX_DATA_ROOT` 隔离在 `~/Library/Application Support/com.electricity.toolbox/development/data`。
-- 正式版源码冲突无法启动时，按 `desktop/docs/startup-recovery.md` 备份、校验、恢复并重启验证；不得伪造安装清单、关闭冲突保护或清空用户数据。
+- 正式版源码冲突无法启动时，按 `docs/desktop.md` 启动源码冲突恢复流程备份、校验、恢复并重启验证；不得伪造安装清单、关闭冲突保护或清空用户数据。
 
 ## Excel 与数据任务
 
@@ -44,16 +44,16 @@
 
 ## 文档
 
-- 单一事实源：根 `README.md` 只放全局说明与 16 工具索引；工具操作与写入口径在各自 `README.md`；公共模块索引在 `toolbox_shared/README.md`；构建/发布/补丁/体积细则单一收敛在 `packaging/tauri/README.md`；跨模块路线图在 `docs/README.md`。不要在多处复写操作步骤。
-- 活跃文档只写当前行为，不堆变更史；历史研发记录放对应 `docs/` 并在 `docs/README.md` 标注状态，已完结的旧实验/计划以 Git 历史留底，不长期留在工作树。
-- `tooling/tests/test_maintenance_next.py` 自动守卫：`config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号/旧称谓、`docs/` 索引完整性、顶层入口可达性（孤儿文档）、根 README 与 `catalog.py` 16 工具一致性，以及文档体积预算（`AGENTS.md` ≤ 10 KB、所有 `README.md` ≤ 16 KB、非 README 文档 ≤ 12 KB、`CHANGELOG.md` ≤ 3 个已发布版本）。
+- 单一事实源：根 `README.md` 只放全局入口与 16 工具索引；跨模块工程手册集中于 `docs/`（总索引与路线图 `docs/README.md`、桌面端与恢复 `docs/desktop.md`、构建发布与体积 `docs/release.md`、公共库/服务层/工具链 `docs/engineering.md`）；各业务工具契约就近放各自 `README.md` 并统一采用三段骨架（`## 业务与数据契约`、`## 配置与登录态`、`## 命令行与测试`），不写易漂移目录树。
+- 活跃文档只写当前行为，不堆变更史；已完结的旧实验/计划以 Git 历史留底，不长期留在工作树。
+- `tooling/tests/test_maintenance_next.py` 自动守卫：`config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号/旧称谓、`docs/` 索引完整性、顶层入口可达性（孤儿文档）、根 README 与 `catalog.py` 16 工具一致性、16 工具 README 三段骨架与禁目录树，以及文档体积预算（`AGENTS.md` ≤ 10 KB、所有 `README.md` ≤ 16 KB、非 README 文档 ≤ 12 KB、`CHANGELOG.md` ≤ 3 个已发布版本）。
 
 ## 安装包体积与压缩
 
 - 体积比较一律以 `.app` 的 `du -sk` 为准（DMG 分块压缩波动大）。发布 DMG 固定用 LZMA（`desktop/python/installer_image.py` 的 `RELEASE_FORMAT` / `ULMO`，比默认 `UDZO` 小约 165 MiB）；本地增量重建镜像用 `LOCAL_FORMAT`（`ULFO`）。
-- 减包只在打包阶段执行（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py`），不动仓库源文件，缺依赖时回退完整资源。禁止删 `chromium_headless_shell`、对 `500kV断面分析/接线图.png` 有损量化或删 sklearn/scipy。完整测量见 `packaging/tauri/README.md`。
+- 减包只在打包阶段执行（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py`），不动仓库源文件，缺依赖时回退完整资源。禁止删 `chromium_headless_shell`、对 `500kV断面分析/接线图.png` 有损量化或删 sklearn/scipy。完整测量见 `docs/release.md`。
 
 ## 版本与更新日志
 
 - 用 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更" --highlight "要点"` 同步版本与 `CHANGELOG.md`（每条 ≤ 200 字，要点 3–6 条、每条 ≤ 120 字）；`version.py set` 自动并入顶部 `## 未发布` 并将 `CHANGELOG.md` 裁剪为最新 3 个正式版本（更早历史以 GitHub Releases 与 Git 为准）。
-- 发布前须通过 `version.py check --tag vX.Y.Z --require-notes` 与 `validate_installer.py`；仅发布 Apple 芯片完整 DMG、`.dmg.sha256`、`update-manifest.json` 及 `.patch.tar.xz`（最近 3 版直达补丁，发布前须用未改动旧版实测还原验签），不发布独立 `.app`/`.sig`/`latest.json`/PKG。操作细则见 `packaging/tauri/README.md`。
+- 发布前须通过 `version.py check --tag vX.Y.Z --require-notes` 与 `validate_installer.py`；仅发布 Apple 芯片完整 DMG、`.dmg.sha256`、`update-manifest.json` 及 `.patch.tar.xz`（最近 3 版直达补丁，发布前须用未改动旧版实测还原验签），不发布独立 `.app`/`.sig`/`latest.json`/PKG。操作细则见 `docs/release.md`。

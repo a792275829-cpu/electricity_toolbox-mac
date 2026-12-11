@@ -29,7 +29,7 @@
 2. 打开 DMG，双击“安装到我的应用程序.command”。
 3. 安装器将应用装到 `~/Applications/电力工具箱.app` 并自动打开。
 
-后续在应用内点击“开始更新”，自动下载、校验、安装并重启，保留配置、登录态与业务数据。首次打开被 macOS 拦截、旧版迁移或更新故障，见[桌面版说明](desktop/README.md#首次安装与旧版迁移)和[启动故障恢复](desktop/docs/startup-recovery.md)。
+后续在应用内点击“开始更新”，自动下载、校验、安装并重启，保留配置、登录态与业务数据。首次打开被 macOS 拦截、旧版迁移或更新故障，见[桌面端手册](docs/desktop.md#安装与更新行为)和[启动源码冲突恢复](docs/desktop.md#启动源码冲突恢复)。
 
 ### 开发者模式
 
@@ -42,7 +42,7 @@ cd electricity-toolbox-scripts
 ./00_启动/电力工具箱.command
 ```
 
-也可下载 ZIP 解压后，在项目根目录执行最后两条命令。初始化脚本创建 `.venv`、安装依赖和 Chromium；检测到 Rust 时构建共享后端。部分功能需要 Rust 后端，准备方式见[维护指南](tooling/README.md#环境与测试)。
+也可下载 ZIP 解压后，在项目根目录执行最后两条命令。初始化脚本创建 `.venv`、安装依赖和 Chromium；检测到 Rust 时构建共享后端。部分功能需要 Rust 后端，准备方式见[工程与验证手册](docs/engineering.md#维护验证与清理tooling)。
 
 以后在 Finder 双击 `00_启动/电力工具箱.command` 即可启动。若下载的源码或 `.command` 被隔离，在项目根目录执行后重新初始化：
 
@@ -88,11 +88,11 @@ chmod +x setup_macos.command "00_启动/电力工具箱.command"
 
 ## 账号与数据
 
-首次使用需在右侧“清能网站账号”填写账号密码，完整输入会自动保存。各工具共享账号密码，分别维护登录态、锁和浏览器目录，可并行运行；部分功能需要对应业务系统的访问权限。账号状态、人工验证与停止验证见[账号与登录](电力工具箱/README.md#账号与登录)。
+首次使用需在右侧“清能网站账号”填写账号密码，完整输入会自动保存。各工具共享账号密码，分别维护登录态、锁和浏览器目录，可并行运行；部分功能需要对应业务系统的访问权限。账号状态、人工验证与停止验证见[业务服务层与统一账号](docs/engineering.md#python-业务服务层与统一账号电力工具箱)。
 
-- **桌面版数据**：保存在 `~/Library/Application Support/com.electricity.toolbox/`；配置、登录态和业务数据位于 `data/`，详见[目录约定](desktop/docs/directory-layout.md)。
+- **桌面版数据**：保存在 `~/Library/Application Support/com.electricity.toolbox/`；配置、登录态和业务数据位于 `data/`，详见[用户运行目录 v2](docs/desktop.md#用户运行目录-v2)。
 - **源码版数据**：统一账号在 `.toolbox/qingneng/config.json`，业务配置与输出位置见各工具文档。
-- **WPS/KDocs**：需单独登录专用 Chrome，并在新电脑重新选择本地来源文件，见 [WPS 配置说明](wps自动/README.md#配置文件)。
+- **WPS/KDocs**：需单独登录专用 Chrome，并在新电脑重新选择本地来源文件，见 [WPS 配置说明](wps自动/README.md#配置与登录态)。
 - **Git 忽略项**：真实配置、登录态、浏览器 profile、输出、日志和缓存均不纳入版本控制。
 
 迁移到另一台 Mac，推荐重新安装 DMG 或克隆源码并初始化。源码工作区可运行 `./package_macos.command`，在 `dist/` 生成不含真实配置、登录态与缓存的迁移 ZIP；复制整个文件夹时，应在新电脑重建 `.venv`。账号配置可通过安全方式单独迁移，失效的登录态需重新登录。
@@ -106,7 +106,7 @@ chmod +x setup_macos.command "00_启动/电力工具箱.command"
 | 登录失效或网页超时 | 先用 Chrome 确认网站可访问，检查账号、VPN 和代理，再运行任务；各工具自动刷新自己的登录态 |
 | Excel 权限错误或保存失败 | 关闭已打开的工作簿，确认文件及目录可写；具体覆盖与备份规则见对应工具说明 |
 | 上传提示找不到 Node.js | 安装 Node.js 18+，在 `电力工具脚本/private-data-uploader-tool/` 运行 `npm install` |
-| WPS 无法连接 Chrome | 按 [WPS 专用 Chrome 说明](wps自动/README.md#专用-chrome)重新启动，再刷新登录状态 |
+| WPS 无法连接 Chrome | 按 [WPS 配置与登录态](wps自动/README.md#配置与登录态) 重新启动专用 Chrome，再刷新登录状态 |
 
 公司网络需要代理时，脚本读取常见代理环境变量；以下端口仅为示例，请按实际修改：
 
@@ -132,7 +132,7 @@ TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command
 .venv/bin/python tooling/run_tests.py --native --report logs/tests.json
 ```
 
-[维护与针对性测试](tooling/README.md) · [公共模块](toolbox_shared/README.md) · [业务服务层](电力工具箱/README.md) · [桌面版开发](desktop/README.md) · [打包与发布](packaging/tauri/README.md) · [路线图与审查](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
+[工程手册与路线图](docs/README.md) · [桌面端与故障恢复](docs/desktop.md) · [构建与发布](docs/release.md) · [共享库与验证工具链](docs/engineering.md)
 
 ## 许可证
 

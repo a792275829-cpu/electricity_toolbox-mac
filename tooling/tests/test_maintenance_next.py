@@ -352,16 +352,37 @@ r.run(['fixture'],report=Path({str(report)!r}))
                 missing.append(f'根 README 工具链接不存在: {tool.name} -> {match.group(1)}')
         self.assertEqual(missing, [], '\n'.join(missing))
 
+    def test_tool_readmes_follow_standard_skeleton(self):
+        """16 个业务工具 README 必须遵循三段统一骨架，且禁止手写易过时的目录树。"""
+        from toolbox.catalog import default_catalog
+
+        root_readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        required_headings = (
+            '## 业务与数据契约',
+            '## 配置与登录态',
+            '## 命令行与测试',
+        )
+        violations = []
+        for tool in default_catalog():
+            match = re.search(rf'\[{re.escape(tool.name)}\]\(([^)]+)\)', root_readme)
+            if not match:
+                continue
+            rel = match.group(1).strip()
+            text = (ROOT / rel).read_text(encoding='utf-8')
+            headings = {line.strip() for line in text.splitlines() if line.startswith('## ')}
+            for heading in required_headings:
+                if heading not in headings:
+                    violations.append(f'{rel} 缺少必选章节: {heading}')
+            if '├──' in text or '└──' in text:
+                violations.append(f'{rel} 包含易过时的手写目录树符号（├──/└──）')
+        self.assertEqual(violations, [], '\n'.join(violations))
+
     def test_no_orphan_tracked_markdown_docs(self):
         """所有受版本控制的 Markdown 文档必须可从顶层入口经文档链接到达，杜绝孤岛文档。"""
         entry_allowlist = {
             'README.md',
             'AGENTS.md',
             'CHANGELOG.md',
-            'CODE_OF_CONDUCT.md',
-            'CONTRIBUTING.md',
-            'SECURITY.md',
-            '.github/pull_request_template.md',
             'packaging/tauri/release_notes.md',
         }
         md_files = set(self._tracked_markdown_files())
