@@ -132,7 +132,7 @@ TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command
 .venv/bin/python tooling/run_tests.py --native --report logs/tests.json
 ```
 
-[维护与针对性测试](tooling/README.md) · [界面开发](电力工具箱/README.md) · [桌面版开发](desktop/README.md) · [打包与发布](packaging/tauri/README.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
+[维护与针对性测试](tooling/README.md) · [公共模块](toolbox_shared/README.md) · [业务服务层](电力工具箱/README.md) · [桌面版开发](desktop/README.md) · [打包与发布](packaging/tauri/README.md) · [路线图与审查](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [安全政策](SECURITY.md)
 
 ## 许可证
 

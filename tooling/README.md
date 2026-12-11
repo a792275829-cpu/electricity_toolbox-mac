@@ -16,6 +16,8 @@
 
 ## 业务与模块边界
 
+跨工具共享模块按领域索引见 [toolbox_shared/README.md](../toolbox_shared/README.md)，共享 Rust Excel 后端与开关见 [native/price-xlsx/README.md](../native/price-xlsx/README.md)。
+
 - 出清文件完整日期匹配位于 `toolbox_shared/clearing_files.py`，工具箱与早报独立窗口复用，同日取最新文件，排除 Excel 临时文件。
 - 出清工作簿“快报”汇总行与清远计划合计行的标签定位位于 `toolbox_shared/clearing_layout.py`，由早报和交易分析复用；支持海门四机／六机模板，不以新增两行后的固定偏移定位。
 - 文档边界：根 `README.md` 是入口与全局说明，工具的操作步骤、写入口径和故障处理在各自目录的 `README.md`；历史设计与测量在各自 `docs/README.md` 标注状态。改行为时同步对应模块文档，不要在根 README 复写一遍。
@@ -35,6 +37,14 @@
 - 新的稳定纯逻辑使用正常导入；`runtime.load_module` 保留为旧独立脚本的兼容适配器。公共模块通过 `toolbox_shared.<模块>` 导入，保持模块／类型／锁的唯一身份；工具目录的同名辅助模块继续隔离。避免新增依赖进程全局 `sys.path`／`sys.modules` 修改的业务逻辑。
 - 动态加载器保留解释器目录与工作区 `.venv/` 中的依赖。不得把 NumPy、pandas 等依赖作为工具本地模块清理，否则重新导入会破坏内部对象身份。
 - 发行源码过滤会包含 `toolbox_shared/` 与已有工具目录中的新源码，维护测试同时检查本轮提取模块实际被包含。
+
+### 断面拓扑编辑的模块边界
+
+`toolbox_shared/section_schema.py` 统一现有拓扑解析、节点名称、电压和电价表头契约，原分析模块继续导出这些符号。`toolbox_shared/section_topology.py` 管理编辑节点库、Excel差异同步、底图标注坐标校验、简图生成、版本检查和分析适配。编辑快照通过既有断面分析与HTML生成流程输出，不增加独立的判定算法。针对性验证使用 section 套件的 `test_topology_editor.py`、`test_topology_web.py`、`test_topology_annotation.py` 和 toolbox 套件的 `test_section_analysis.py`。
+
+HTML拓扑编辑由 `toolbox_shared/topology_web.py` 提供仅绑定127.0.0.1的会话服务，资源在 `500kV断面分析/tools/topology_editor/`。服务共用 `section_topology.py` 的解析、同步、校验、版本检查和保存；工具箱页面只负责打开浏览器及接收已应用快照。`test_topology_web.py` 使用独立无界面浏览器验证手势事件与保存回读，不控制用户浏览器。
+
+底图资源与带图备份由 `toolbox_shared/section_basemap.py` 管理，原始PDF／图片只进入用户数据目录；`map_anchor` 与分析图 `anchor` 分开，旧JSON继续兼容。底图标注工作流仅将已核对的连接用于简图和分析，PDF不是线路识别器。
 
 ## macOS 辅助功能审计
 
@@ -67,11 +77,3 @@ WebView / React 审计使用 `tooling/webview_accessibility_audit.py` 和 Swift 
 结果目录须不存在且位于应用包之外。`--isolate-bytecode-cache` 使用独立空缓存前缀并禁止写字节码，避免 `.pyc` 数量不同污染启动结论。结果 JSON 原子增量保存，保留逐次耗时、进程树 RSS、macOS 物理内存账本峰值、采样 CPU、输出一致性摘要及配对 bootstrap 区间。工作数据／浏览器 profile 用后清理；失败日志保留，超时仅终止本次工作进程组。可用 `--cases` 选择场景。
 
 物理内存账本不是整机内存压力；RSS 可能重复计算共享页，短命进程和瞬时峰值也可能漏采。OS 文件缓存不清空，不称为冷开机测试。预测线程固定为 4；合成离线结果不能代替真实网站、低内存 Mac、耗电及整个 Tauri 应用的业务验收。脚本仅用于开发验证，不进入发行 payload，也不新增用户端依赖。
-
-### 断面拓扑编辑的模块边界
-
-`toolbox_shared/section_schema.py` 统一现有拓扑解析、节点名称、电压和电价表头契约，原分析模块继续导出这些符号。`toolbox_shared/section_topology.py` 管理编辑节点库、Excel差异同步、底图标注坐标校验、简图生成、版本检查和分析适配。编辑快照通过既有断面分析与HTML生成流程输出，不增加独立的判定算法。针对性验证使用 section 套件的 `test_topology_editor.py`、`test_topology_web.py`、`test_topology_annotation.py` 和 toolbox 套件的 `test_section_analysis.py`。
-
-HTML拓扑编辑由 `toolbox_shared/topology_web.py` 提供仅绑定127.0.0.1的会话服务，资源在 `500kV断面分析/tools/topology_editor/`。服务共用 `section_topology.py` 的解析、同步、校验、版本检查和保存；工具箱页面只负责打开浏览器及接收已应用快照。`test_topology_web.py` 使用独立无界面浏览器验证手势事件与保存回读，不控制用户浏览器。
-
-底图资源与带图备份由 `toolbox_shared/section_basemap.py` 管理，原始PDF／图片只进入用户数据目录；`map_anchor` 与分析图 `anchor` 分开，旧JSON继续兼容。底图标注工作流仅将已核对的连接用于简图和分析，PDF不是线路识别器。

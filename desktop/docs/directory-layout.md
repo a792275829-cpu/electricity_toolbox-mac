@@ -6,15 +6,15 @@
 
 ```text
 desktop/
-  src/                  React 更新窗口
+  src/                  WebView / React 主界面源码（16 个工具页、任务中心、每日工作流、更新入口）
   src-tauri/src/        Rust 生命周期、托盘、更新与 Python 进程管理
   src-tauri/icons/      安装图标
   src-tauri/capabilities/ Tauri 权限声明
-  python/               原版 Tk 界面与 Tauri 之间的进程协议
-  tests/python/         桌面、迁移、目录与生命周期测试
-  docs/                 桌面工程文档
-packaging/tauri/         资源准备、目录迁移与发布工具
-.github/workflows/      双端 CI 与发布流程
+  python/               Tauri 与 Python 业务服务之间的桥接、工作进程与增量更新模块
+  tests/python/         桌面、迁移、目录、更新与生命周期测试
+  docs/                 桌面工程文档与验收记录（见 desktop/docs/README.md）
+packaging/tauri/        资源准备、目录迁移、增量补丁与发布工具
+.github/workflows/      macOS Apple 芯片 CI 与发布流程
 ```
 
 `desktop/node_modules/`、`desktop/frontend-dist/`、`desktop/src-tauri/target/`、`desktop/src-tauri/payload/` 和根目录 `dist/` 都是忽略的依赖或生成物。不会把这些目录复制进可编辑业务源码。

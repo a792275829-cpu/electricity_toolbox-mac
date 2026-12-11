@@ -26,7 +26,7 @@ WPS 配置窗口复用此 Rust 核心的 `wps_url_choices` 操作，将已读取
 
 本轮性能对比脚本为 `benchmark_remaining.py`。需要提供优化前的五个源码文件快照目录作为 `--baseline-dir`，以及本机原始数据样本；对比中间路径固定，以同时检查最终网页字节、工作簿内容／样式、预测数据与特征（含 dtype 和 NaN）、PDF 像素／报价结果。所有业务输出写入临时目录。
 
-`toolbox_native_excel.py` 提供只读值／数字格式接口；不提供完整样式对象或模板编辑。500kV 使用原 `read`／`write` 协议；新消费者使用 `read_cells`，电量汇总在一次进程调用内通过 `read_cells_many` 批量读取所有来源工作簿。文件遍历、场站／机组排序、同小时后写覆盖、结算电价优先、格式推断和输出样式继续采用既有业务代码。
+`toolbox_shared/native_excel.py` 提供只读值／数字格式接口；不提供完整样式对象或模板编辑。500kV 使用原 `read`／`write` 协议；新消费者使用 `read_cells`，电量汇总在一次进程调用内通过 `read_cells_many` 批量读取所有来源工作簿。文件遍历、场站／机组排序、同小时后写覆盖、结算电价优先、格式推断和输出样式继续采用既有业务代码。
 
 读取保留自定义数字格式、1900／1904 日期基准、Excel 时间／时长、缓存公式值、错误单元格、空白格式和大整数原始数值文本。重置维度时使用实际 XML 行列，避免导出文件的陈旧 dimension 截断数据。
 
@@ -75,11 +75,11 @@ TOOLBOX_XLSX_BACKEND=rust PYTHONPATH=.. ../.venv/bin/python -m unittest discover
 
 格式提取使用局部只读工作表子类与现有 openpyxl 工作簿／样式解析器，跳过初始化尺寸探测，仅读取前两行和列宽。没有 `dimension` 的流式 XLSX 也不会为了提取样式先扫描全部数据；不会全局修改 openpyxl 类，其他调用和并发任务不受影响。
 
-`benchmark_hotspots.py` 需要上一轮 `toolbox_native_excel.py`、`toolbox_native_write.py` 及 `bin/toolbox-price-xlsx` 的快照目录作为 `--baseline-dir`，另提供 `--forecast` 与 `--output`。对比包含进程启动和传输，验证完整 DataFrame、格式布局、输出整张工作表／样式表／工作簿 XML 摘要，并重开导出文件核对数据。
+`benchmark_hotspots.py` 需要上一轮 `toolbox_shared/native_excel.py`、`toolbox_shared/native_write.py` 及 `bin/toolbox-price-xlsx` 的快照目录作为 `--baseline-dir`，另提供 `--forecast` 与 `--output`。对比包含进程启动和传输，验证完整 DataFrame、格式布局、输出整张工作表／样式表／工作簿 XML 摘要，并重开导出文件核对数据。
 
 ## 收益统计的局部检查与内存
 
-`toolbox_workbook_inspection.py` 复用 openpyxl 的流式解析器，一次读取保留 A、B、C、J–N 列的公式／数值，以及 A 列的公式缓存；不创建全表可编辑单元格对象，也不额外启动数值读取子进程。原有日期公式解析、表头定位、0–23 点完整性、月份／起止日期筛选、仅填空白及字段映射保持原调用逻辑。
+`toolbox_shared/workbook_inspection.py` 复用 openpyxl 的流式解析器，一次读取保留 A、B、C、J–N 列的公式／数值，以及 A 列的公式缓存；不创建全表可编辑单元格对象，也不额外启动数值读取子进程。原有日期公式解析、表头定位、0–23 点完整性、月份／起止日期筛选、仅填空白及字段映射保持原调用逻辑。
 
 样式 ID 按完整工作簿相同的访问顺序延迟规范化，缺失单元格使用原默认空样式。共享公式母式即使位于未保留列，也交给原解析器登记。合并日期的非锚点值会清除；数据区目标列有合并、锚点边框需要传播或非月份页含合并样式时，自动恢复完整工作簿路径。
 
@@ -88,15 +88,11 @@ TOOLBOX_XLSX_BACKEND=rust PYTHONPATH=.. ../.venv/bin/python -m unittest discover
 `benchmark_inspection.py` 用交替顺序、每次独立进程对比快照和当前实现，记录检查耗时、Python 主进程与子进程各自的 RSS 高水位，并比较包含格式／样式 ID 的完整待填计划。RSS 包括工作进程导入及检查，测量在结果序列化前完成；两种进程的高水位不相加，不冒充整个应用的同时峰值。提供 `--baseline-dir`、`--inputs`、`--output`，可设置 `--end-date` 和 `--repeats`。
 
 
-## 四项性能试验（2026-10-21）
+## 进阶开关与会话缓存
 
-- 收益写后校验仅保留实际写入的 C/J–N 单元格，继续核对值、数字格式和规范化样式编号。`TOOLBOX_BENEFIT_VERIFY_BACKEND=auto|full|stream` 默认 auto，使用与检查阶段相同的复杂合并回退规则；full 可恢复完整加载。
-- `read_frame` 默认通过临时文件接收 JSON，Python 复用私有解析结果中的行列表；Rust 提前释放 XML／calamine 数据，并转移 JSON 数组所有权，减少整表复制。`TOOLBOX_FRAME_TRANSPORT=file|pipe` 默认 file；其他操作保持原传输。临时文件随调用关闭，数据／dtype 和旧 helper 协议不变。
-- 总表按日期／时刻只对受影响的历史行和增量做原有 groupby.last，再与未触及历史拼接排序。仅唯一且非空的历史键、受支持列类型与一致 dtype 才启用；其他情况回退原完整合并。`TOOLBOX_FORECAST_MERGE=incremental|full` 默认 incremental。
-- 交易报告批次包含重复来源时，默认在批次作用域内复用原生进程和只读 JSON 缓存；不同来源批次仍用原路径。`TOOLBOX_EXCEL_SESSION=auto|oneshot|session` 可选择策略。缓存最多 4 项／16 MiB，按文件身份、大小、mtime／ctime 与请求参数失效；每次命中重新解析对象，退出批次清空并回收进程。read_frame 不缓存。
+- 收益写后校验：`TOOLBOX_BENEFIT_VERIFY_BACKEND=auto|full|stream`（默认 `auto`），仅保留实际写入的 C/J–N 单元格核对值、数字格式和规范化样式编号；复杂合并自动回退完整加载，`full` 强制完整加载。
+- `read_frame` 传输：`TOOLBOX_FRAME_TRANSPORT=file|pipe`（默认 `file`），默认经临时文件接收 JSON 以减少整表内存复制。
+- 预测总表增量合并：`TOOLBOX_FORECAST_MERGE=incremental|full`（默认 `incremental`），仅对受影响历史行与增量执行 `groupby.last`，键不唯一或类型不匹配时回退完整合并。
+- 交易报告批次会话：`TOOLBOX_EXCEL_SESSION=auto|oneshot|session`（默认 `auto`），重复来源批次在作用域内复用原生进程与只读 JSON 缓存（上限 4 项 / 16 MiB），退出批次自动清空回收；`read_frame` 不缓存。
 
-真实样本每项交替三轮、独立工作进程的中位数：收益完整检查／副本写入／回读 2.177→1.968 秒（其中回读 0.505→0.281 秒）；97,440×55 总表读取 3.145→2.821 秒，Python／Rust 各自峰值 557→452／918→549 MiB；192 条含覆盖增量合并 0.110→0.092 秒，96 条纯追加 0.107→0.088 秒；重复来源四次批量 0.341→0.243 秒。不同文件批量仅 0.343→0.337 秒，收益不足，未默认启用会话。
-
-`benchmark_all_trials.py` 使用 `--baseline-dir` 快照（包含 bin/toolbox-price-xlsx）、`--forecast`、`--benefit`、`--batch-inputs`、`--output`。全部业务输出在临时目录；核对全部 XLSX 包成员、DataFrame 数据／dtype 及 HTML 字节，确认原输入摘要不变。RSS 包含进程导入和输入准备，分别记录 Python／子进程各自高水位，不相加，也不代表完整 GUI／联网任务峰值。无需新增依赖或二进制传输协议。
-
-验证：590 项回归为 589 通过、1 项已有日期弹窗 Escape 关闭测试失败；兼容路径额外 35 项、启动器 smoke test 和 Rust 格式检查通过。两份真实收益模板副本共 2,160 格经局部及完整加载分别回读值／格式／样式，原文件未改。未构建／发布 DMG，未测跨 Mac 安装或联网更新全流程。
+2026-10-21 四项性能试验的历史基准数据见 [docs/README.md](docs/README.md)。

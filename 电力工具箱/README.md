@@ -1,30 +1,15 @@
-# 电力工具箱（Tk 界面层）
+# 电力工具箱（Python 业务服务与任务引擎）
 
-运行期间可从页面或任务中心取消。采集、分析和登录按各模块的取消点停止。写入或上传正在提交时会先结束当前操作，再停止后续处理，已完成的结果可从日志核对。关闭或重启只在有实际任务时提示，WPS 自动登录状态检查不拦截退出。
+本目录是 Tauri WebView/React 桌面端背后的 Python 业务编排层，负责工具目录、字段契约、参数校验、命令行拼装、后台任务与取消、账号验证及运行诊断。具体业务脚本保留在各自工具目录，跨工具公共逻辑位于 [toolbox_shared/](../toolbox_shared/README.md)。
 
-统一 GUI 入口，负责导航、页面、任务中心、账号区、运行诊断，并把用户操作转成各工具的命令行调用。业务实现不在本目录，见各自工具目录与 `toolbox_shared/`。
+日常源码界面调试使用 `00_启动/电力工具箱.command` 或 `00_启动/源码调试版.command`；涉及 Tauri 生命周期调试时用 `00_启动/Tauri开发版.command`。前端界面与交互说明见 [桌面版说明](../desktop/README.md)。
 
-使用 `00_启动/电力工具箱.command` 或已安装的 `电力工具箱.app` 打开 Tk 界面。涉及 Tauri 生命周期时用 `00_启动/Tauri开发版.command`。日常界面调试见 [WebView 源码调试版](../desktop/README.md#webview--react-源码调试版)。
+## 界面与任务流转
 
-## 使用界面
-
-左侧按“数据采集”“分析与报告”“上传与写入”分组，启动默认打开“导出上网电量”。工具页面首次打开时加载，切换页面保留当前状态。
-
-通过「选择文件」「浏览」或「添加文件」选中的文件按字段保存在本机，重开工具箱时自动显示。多选列表会保存移除和清空后的结果；已移走的输入文件会跳过。私有数据批量上传每次启动时重新选择文件。WPS 的来源工作簿随各写入配置保存。
-
-右侧任务中心显示后台任务、状态和日志；运行诊断可重新检查环境、检查文件并复制报告，有异常时查看对应处理建议。
-
-日期支持日历选择、手动输入和粘贴，`2026-7-6`、`2026/7/6`、`2026.7.6`、`2026年7月6日`、`20260706` 会统一为 `YYYY-MM-DD`。界面的 `D` 表示填写的基准运行日，各工具的取数日期与写入口径见对应模块文档。
-
-## macOS 辅助功能验证
-
-`00_启动/源码调试版.command --accessibility-probe` 打开独立的“导出上网电量”验证窗口，复用当前页面、日期校验和命令构建；“开始导出”仅记录验证请求，不连接网站、不生成业务文件。“打开输出目录”也不执行外部操作。窗口使用开发数据目录下的 `accessibility-probe/`，不读取实际账号。该入口是开发试验，需要 uv 和 Xcode Command Line Tools；普通启动不需要这些额外步骤。
-
-验证运行时为隔离的 Python 3.14.6 / Tk 9.1.0，只使用 `.toolbox/` 和系统临时构建目录。正式版与根 `.venv` 继续使用现有 Tk 8.6.18。导出开始日期、结束日期、开始导出、输出目录、取消任务及任务状态已有显式辅助功能描述；这些描述在 Tk 8.6 上不启用原生接口。
-
-当前试验尚未通过 computer-use 操作验收：控件可读，但 AX 写值、按钮实际执行、启用状态和稳定标识不可靠。不要把接口返回成功当成操作已完成。复现与证据见[维护入口](../tooling/README.md#macos-辅助功能试验)，历史测量见[验证记录](docs/2026-11-17-accessibility-probe.md)。
-
-另有独立的 [Tauri WebView / React 导出页试用](../desktop/README.md#webview--react-导出页试用)，使用离线样例走原任务服务及真实 Excel 导出；该页原生 AX 验收通过，尚未替换本 Tk 界面。
+- 桌面前端从 `toolbox/service_catalog.py` 读取 16 个工具的表单字段、默认值、动作和口径提示；分组与 `tool_id` 由 `toolbox/catalog.py` 统一维护。
+- 任务参数经 `toolbox/page_contracts.py` 校验，由 `toolbox/commands.py` 拼装命令或经 `toolbox/adapters/` 调用业务模块，在 `toolbox/tasks/` 管理的独立工作进程中执行。
+- 耗时任务在后台运行，切换页面不会中断。采集、分析和登录按各模块的取消点停止；写入或上传正在提交时会先结束当前操作，再停止后续处理。关闭或重启仅在有实际运行任务时提示。
+- 日期输入支持日历选择、手动输入和粘贴，`2026-7-6`、`2026/7/6`、`2026.7.6`、`2026年7月6日`、`20260706` 会经 `toolbox_shared.dates` 统一为 `YYYY-MM-DD`。界面的 `D` 表示基准运行日，各工具的取数日期与写入口径见对应模块 README。
 
 ## 账号与登录
 
@@ -53,52 +38,45 @@
 
 自动登录失败时，先检查账号密码、网络和网站提示，再重新运行任务。不要把某个工具的 `auth_state.json` 或 `.browser-profile/` 复制给另一个工具。
 
-## 后台任务与取消
-
-耗时任务在后台运行，切换页面不会中断。读取、预览和报告生成等任务在安全时可取消；上传、覆盖 Excel 和外部写入不会自动重试，部分任务不可取消。关闭工具箱时会列出仍在运行的任务并要求确认，只终止本次工具箱启动的线程或子进程。
-
 ## 代码地图
 
 ```text
 电力工具箱/
 ├── toolbox/
-│   ├── catalog.py          # 16 个工具的 tool_id、名称、分组、页面类
-│   ├── pages.py            # 大部分工具页面（ToolPage 子类）
-│   ├── *_page.py           # 独立页面的工具（现货价格、交易系统、风力、500kV、日报、市场日报、功率收益、汇总上传、私有数据批量上传）
-│   ├── commands.py         # 页面参数 → 子进程命令行
-│   ├── runtime.py          # ToolPaths（各工具脚本与输出路径）、load_module
-│   ├── tasks/              # 进程执行、取消、进程组回收、任务事件
-│   ├── workflows.py        # 组合流程（如抓取 → 生成报告）
-│   ├── diagnostics.py      # 运行诊断检查项
-│   ├── page_contracts.py   # 桌面服务用的字段契约
-│   ├── service.py          # Tauri 业务服务
-│   ├── ui/                 # 导航、任务中心、账号区、诊断面板、主题、视口
-│   └── widgets.py          # ToolPage 等公共控件
-└── tests/                  # 页面、导航、任务、业务契约测试
+│   ├── catalog.py                # 16 个工具的 tool_id、名称、分组、简介
+│   ├── service_catalog.py        # 桌面端表单字段、默认值、动作与口径提示
+│   ├── page_contracts.py         # 任务参数与动作白名单契约
+│   ├── service.py                # Tauri 业务服务（ToolboxService）
+│   ├── web_ui.py                 # WebView 界面配置、文件选择持久化、每日工作流状态
+│   ├── commands.py               # 任务参数 → 子进程命令行
+│   ├── runtime.py                # ToolPaths（各工具脚本与输出路径）、load_module
+│   ├── adapters/                 # 业务工具服务适配器
+│   ├── tasks/                    # 进程执行、取消、进程组回收、任务事件
+│   ├── workflows.py              # 组合流程与每日工作流编排
+│   ├── diagnostics.py            # 运行诊断检查项
+│   ├── file_dialogs.py           # 原生文件选择与路径校验辅助
+│   ├── file_rules.py             # 清分与业务文件匹配规则
+│   ├── market_report_dates.py    # 市场日报日期推断
+│   ├── review_classification.py  # 复盘目录自动归类
+│   └── upload_service.py         # 上传类任务辅助服务
+├── docs/                         # 历史性能测量、设计与计划记录（见 docs/README.md）
+└── tests/                        # 目录、契约、服务、任务与工作流测试
 ```
-
-`toolbox_shared/` 是与 Tk 无关的公共实现（登录、凭据、存储路径、市场契约、WPS、交易报表等），由各工具和界面共同导入；根目录不再放实现模块。
 
 ## 新增一个工具
 
-1. 在工具目录实现业务脚本，提供 `--login`、日期等命令行参数，输出写到自己的目录。
-2. 在 `toolbox/catalog.py` 的 `default_catalog()` 注册 `ToolDescriptor`（`tool_id`、侧栏名称、分组、页面类）。
-3. 在 `toolbox/pages.py` 或独立 `*_page.py` 写 `ToolPage` 子类：`tool_id` 与目录一致，声明标题和按钮。
-4. 在 `toolbox/commands.py` 里把页面参数拼成命令行，页面只负责收集参数与展示日志。
-5. 需要桌面版字段契约时同步 `page_contracts.py` 与 `service_catalog.py`。
-6. 补测试：页面创建与参数、命令拼装、失败提示；确认 `test_catalog_loading.py` 会遍历到新页面。
-7. 更新根 README 的工具索引与模块 README。
+1. 在独立工具目录实现业务脚本，提供 `--login`、日期等命令行参数，输出写到自己的目录，并配套模块 `README.md` 与 `config.example.json`（如需配置）。
+2. 在 `toolbox/catalog.py` 的 `default_catalog()` 注册 `ToolDescriptor`（`tool_id`、侧栏名称、分组、简介）。
+3. 在 `toolbox/service_catalog.py` 定义桌面表单字段、默认值、动作和提示，并在 `toolbox/page_contracts.py` 登记字段契约。
+4. 在 `toolbox/commands.py` 或 `toolbox/adapters/` 接入命令拼装／服务调用，并在 `desktop/src/` 补充对应的前端交互（如需专用控件）。
+5. 补齐测试：目录加载、字段契约、命令拼装与失败提示，并在 `tooling/run_tests.py` 的 `SUITES` 登记新测试套件。
+6. 更新根 [README.md](../README.md) 的工具索引表。
 
 ## 约定
 
-- 工具页面只展示标题、操作控件和必要口径，不放重复的功能介绍、日期点击提示或流程说明；日期来源、覆盖规则、单位、风险与运行状态保留。
-- 页面不直接执行业务，统一走 `run_process`／任务引擎；取消只能作用于本次启动的进程组。
-- 各模块共用日志组件（含 WPS 写入工具）：运行结果与耗时只在日志正文记录，标题栏保留“运行日志”、复制错误和展开按钮。
-- 页面不得跨工具共用登录态或浏览器 profile；账号读写统一走 `toolbox_shared.credentials`。
-- 账号读写与核验规则见本文的[账号与登录](#账号与登录)。
-- 主线程不导入 openpyxl、NumPy、pandas、Playwright；这些只能在后台任务或子进程里加载。
-- 后台动态加载工具时保留 `.venv` 依赖的模块身份，源码调试版的复制解释器同样适用。加载器修复后需重启源码调试版，清除旧进程中的模块缓存。
-- 日期输入统一用 `DateInput`，日期范围用 `DateRangeInput`（左右双月历、两步选起止、可切换翻月联动），解析用 `toolbox_shared.dates`。
+- 页面不直接执行业务，统一走 `ToolboxService` 与 `toolbox/tasks/` 任务引擎；取消只作用于本次启动的进程组。
+- 不得跨工具共用登录态或浏览器 profile；账号读写统一走 `toolbox_shared.credentials`。
+- 后台动态加载工具时保留 `.venv` 依赖的模块身份；公共逻辑放在 `toolbox_shared/` 并通过正常 `from toolbox_shared.<模块> import ...` 导入。
 
 ## 测试
 
@@ -106,4 +84,4 @@
 .venv/bin/python tooling/run_tests.py --suite toolbox
 ```
 
-逐页面的性能与历史记录见 [docs/performance](docs/performance/2026-10-10-page-loading.md)，历史设计与计划文档索引见 [docs/README.md](docs/README.md)。
+历史性能测量、设计与计划索引见 [docs/README.md](docs/README.md)。

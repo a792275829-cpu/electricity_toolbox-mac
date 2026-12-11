@@ -12,4 +12,4 @@
 
 `.dmg.sha256` 是完整 DMG 的校验文件；`update-manifest.json` 和 `.patch.tar.xz` 供应用内增量更新使用，无需手动解包。不分发独立 App 压缩包、`.sig` 或旧 `latest.json`；源码附件无需安装。
 
-已内置 Python、Node、Chromium 与 Tcl/Tk。
+已内置 Python、Node 与 Chromium。

@@ -1,48 +1,40 @@
-# 三层架构与原界面兼容
+# 桌面版两层架构
 
-主界面直接复用原 Tk 页面及弹窗，不进行网页重绘。页面布局、主题、字段、日期控件、文件选择、右侧任务／账号／诊断和日志控件继续由原代码维护。
+桌面版由 Tauri + WebView/React 界面外壳与独立 Python 业务服务两层构成，覆盖 16 个业务工具、任务中心、账号管理、运行诊断、日志、每日工作流及 WPS 配置器。仅维护 macOS Apple 芯片版（macOS 14+）。
 
 ```text
-原 Tk 界面（native_bridge.py、toolbox/ui_tasks.py）
-        ↕ 界面生命周期与业务 RPC
-Rust/Tauri（src-tauri/src/main.rs）
-        ↕ JSON-lines，协议版本 3
-Python 服务（service_bridge.py、toolbox/service.py）
-        ↕ 原任务引擎、按需工作进程
-原业务脚本 / Python 模块 / 必需的 Node 工具与独立浏览器
+Tauri + WebView / React 主界面（desktop/src/、desktop/src-tauri/src/）
+        ↕ JSON-lines（stdin / stdout）
+Python 业务服务（desktop/python/service_bridge.py、电力工具箱/toolbox/service.py）
+        ↕ 任务引擎（toolbox/tasks/）、按需工作进程（desktop/python/task_worker.py）
+各业务工具脚本 / toolbox_shared/ / 必需的 Node 上传脚本与独立浏览器
 ```
 
-## 职责
+## 分层职责
 
-- 界面层：收集表单值、保留原有验证提示和确认弹窗、展示任务、保存界面配置。`RemoteTaskRegistry` 在主线程读取 Tk 变量，把普通参数发送给服务；原业务闭包不在界面线程执行。本地任务记录用于驱动原控件，执行与结果由服务决定。
-- 应用管理层：单实例、托盘、窗口唤起、启动环境、进程生命周期及界面与业务服务间的请求转发。只有界面进程拥有可见应用身份；外壳在 Info.plist 中声明 `LSUIElement`，在启动完成时再次应用后台激活策略。
-- 业务层：白名单工具／操作、参数校验、任务并发、取消、结果、日志和下载。复用原解析、计算、登录、Excel 写入、报告及上传代码；`commands.py` 同时供旧页面与服务构造命令。
+- **Tauri + WebView / React 层**（`desktop/src/`、`desktop/src-tauri/`）：负责单实例、系统托盘、窗口生命周期、原生菜单与快捷键、文件拖拽、主题与通知、16 个工具表单与辅助面板渲染，以及向 Python 服务转发业务 RPC。
+- **Python 业务服务层**（`desktop/python/service_bridge.py`、`电力工具箱/toolbox/service.py`）：负责工具目录与字段契约、白名单动作校验、任务并发调度、协作取消、事件流与日志缓冲、账号验证、每日工作流检查点、应用内更新检查与补丁下载。
+- **业务执行层**（各工具目录、`toolbox_shared/`、`native/price-xlsx/`）：复用原有解析、计算、登录、Excel/WPS 写入、报告生成与上传实现；耗时任务在独立工作进程中执行，避免阻塞服务通信。
 
-WPS 保留原文档／区域编辑器；在线文档读取、预览、浏览器操作和写入经服务执行，写入完成仍回读比较。更新窗口也复用原版，通过 `remote_updater.py` 将检查和 DMG 下载交给业务服务。
+## 协议与任务隔离
 
-## 协议与任务
+- Rust 外壳与 Python 服务通过标准输入输出的 JSON-lines 协议通信；启动时校验协议版本，服务端只接受已注册的 `tool_id`、动作与白名单字段，拒绝任意命令执行。
+- `start` 请求携带唯一请求标识：相同标识与参数返回已有任务，不同参数复用标识直接报错，避免连接抖动导致重复写入或上传。业务失败不自动重试，日志保留首条有效错误、退出码与脱敏后的 traceback。
+- 只读文件检查（如工作簿表名、诊断）在后台线程池并行派发，不阻塞任务状态查询与取消响应。
+- 采集、分析类独立进程支持按进程组取消；写入与上传任务沿工作进程传递协作取消信号，在提交前或当前批次结束后收尾退出。
+- Node 仅在私有数据批量上传等必需操作中由 `toolbox.runtime.node_executable()` 按需调用；各工具继续使用独立的登录态、锁和浏览器 profile。
 
-界面 RPC 经过 Rust 转发，前后两端各自关联请求编号。界面启动先核对业务协议版本。服务只接受已注册工具和参数，拒绝任意命令、未知字段与操作。
+## 退出与故障恢复
 
-`start` 需要唯一请求标识。同一标识和参数返回已有任务；不同参数复用标识会报错。界面保留响应不确定时的请求标识，避免连接超时后重复写入或上传。业务失败不自动重跑，日志保留业务 traceback 和退出码，并使用原有脱敏规则。
+- 正常退出前先保存完整账号并检查不可中断的写入／上传任务；确认后请求 Python 服务有序退出，再退出外壳。
+- 若 Python 后台已异常断连，外壳仍允许直接关闭窗口或 `Cmd+Q` 退出，避免窗口卡死；后台异常不会自动重放写入。
+- 发行版启动前由 `prepare_workspace.py` 按发行清单校验托管源码，检测到本地源码修改时停止覆盖并显示启动故障提示，恢复流程见 [startup-recovery.md](startup-recovery.md)。
 
-服务事件队列和回看日志各最多保留 2,000 项，单条回传日志限制长度；事件游标标明被截断的历史。界面仅在任务执行或检查更新期间轮询服务。原日志控件及右侧任务列表保持原交互。
+## 验证入口
 
-每个任务在受管理的工作进程中调用原业务脚本。采集等独立进程可按进程组取消。写入和上传沿子进程传递取消请求，由业务代码在提交前或当前批次结束后退出。Node 仅在需要的上传操作中解析和启动。各工具继续使用自己的登录态、profile 和锁。
+- 桌面 Python 服务与更新单测：`.venv/bin/python tooling/run_tests.py --suite desktop`
+- 前端单测与构建：`npm --prefix desktop test && npm --prefix desktop run web:build`
+- Tauri Rust 单测：`cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked`
+- 启动冒烟检查：`TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command`
 
-## 退出与数据
-
-正常退出先走原界面关闭流程：运行任务确认、不可中断写入保护、账号保存。界面结束后 Rust 请求服务退出，最后退出外壳。界面意外退出时也不直接杀死业务服务；服务等待不可中断任务完成。后台异常不会自动重启或重放写入。
-
-源码、用户数据和初始样例仍沿用现有目录与迁移逻辑。工作进程请求文件位于系统临时目录，使用私有权限，在成功、失败和取消后删除。版本与发行规则继续只使用 DMG 和 `.dmg.sha256`，不恢复旧签名压缩包更新通道。
-
-空闲时有三个基础进程。此改动的目标是界面不被业务阻塞、依赖与故障隔离、统一管理；不以进程数量作为性能指标，也不承诺未经发行构建测量的内存或启动改善。
-
-## 验证与回退
-
-- `desktop/tests/python/test_service.py`：无 Tk 服务启动、真实工作进程、请求去重、退出保护、取消、日志边界与参数契约。
-- `desktop/tests/python/test_ui_layers.py`：原控件树／几何位置对比、原按钮经业务服务执行任务。
-- `desktop/tests/python/ui_smoke_entry.py`：调试构建专用入口。通过 `TOOLBOX_UI_TEST_ENTRY` 指定；只在 debug 构建生效，正式版忽略该变量。使用临时目录中的样本副本验证实际 Tk → Rust → Python 链路和退出。
-- 原工具箱测试逐模块在独立 Python 进程运行，避免大型 Tk 套件在同一进程积累事件循环状态；初始化 `PYTHONPATH` 为仓库根目录。
-
-`00_启动/电力工具箱.command` 继续使用原 TaskRegistry 与原页面执行方式，可作为源码回退入口。桌面三层入口为 `00_启动/Tauri开发版.command`。真实登录、远程上传、跨 Mac 安装及 DMG 升级需要另行按实际环境验收，不能用本地样本测试替代。
+源码调试入口为 `00_启动/源码调试版.command`（离线样例加 `--webview-ui-sample`），完整操作与验收记录见 [桌面版说明](../README.md) 与 [docs/README.md](README.md)。

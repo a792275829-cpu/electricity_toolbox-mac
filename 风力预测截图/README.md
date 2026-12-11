@@ -37,4 +37,4 @@
 
 ## 登录态与测试
 
-本模块独立维护 `auth_state.json`、锁文件和 `.browser-profile/`，与其它工具互不影响。测试随 `tooling/run_tests.py --suite wind` 运行。
+本模块独立维护 `auth_state.json`、锁文件和 `.browser-profile/`，与其它工具互不影响。截图所用随附字体说明见 [fonts/README.md](fonts/README.md)。测试随 `tooling/run_tests.py --suite wind` 运行。

@@ -6,7 +6,7 @@
 
 React 按原 Tk 的三栏结构、灰白主题、字号、间距、中文字段与说明实现 16 个业务页面，包含日期双月弹层、任务中心、账号保存与验证、诊断、日志展开／检索／保存、市场数据输入、WPS 配置和区域编辑器。任务执行、登录、Excel、WPS、上传、接线图浏览器与更新均复用已有 Python 服务或共享模块。正式版入口不变。
 
-真实业务入口为 `00_启动/Tauri开发版.command --webview-ui`；离线入口为 `--webview-ui-sample`。两个入口各自使用开发数据目录，不复用正式账号或浏览器 profile。具体路径和命令见 [桌面版说明](../README.md#webview--react-完整界面源码版)。
+真实业务入口为 `00_启动/Tauri开发版.command --webview-ui`；离线入口为 `--webview-ui-sample`。两个入口各自使用开发数据目录，不复用正式账号或浏览器 profile。具体路径和命令见 [桌面版说明](../README.md#webview--react-源码调试版)。
 
 ## 验证结果
 

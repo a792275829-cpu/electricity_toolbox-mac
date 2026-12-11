@@ -257,4 +257,4 @@ TOOLBOX_DATA_ROOT="$PWD/logs/topology-prelabel-trial-data" \
 - “备份与加载 → 导出备份”生成包含底图原始图片、标点、简图布局、线路核对状态及曲线的JSON，可在另一台Mac导入。仅导入不自动覆盖本地草稿，检查后再保存。更换不同底图须确认，会清除底图标点和线路确认状态，保留节点、连接和简图布局，可撤销。
 - 多个网页同时保存采用版本检查；过期页面先导出备份再加载已保存数据。关闭网页前保存或导出，未保存时浏览器提示，关闭工具箱也会检查。服务停止后仍可导出已载入节点数据，但备份可能无法附带底图；恢复时需重新导入同一底图或完整备份。
 
-草稿继续使用应用数据目录下的 `local_data/拓扑编辑/catalog.json`，已应用快照为同目录 `applied.json`；底图资源在同目录 `basemaps/`，默认底图引用为 `basemap-default.json`。桌面和源码调试环境遵循 `TOOLBOX_DATA_ROOT`，已有草稿不被初始化覆盖。“拓扑名单”支持原Markdown和JSON，JSON也可传给批处理入口的 `--topology`。自动化使用独立无界面浏览器验证操作流程和保存回读，实际触摸板手感由用户核验。
+草稿继续使用应用数据目录下的 `local_data/拓扑编辑/catalog.json`，已应用快照为同目录 `applied.json`；底图资源在同目录 `basemaps/`，默认底图引用为 `basemap-default.json`。桌面和源码调试环境遵循 `TOOLBOX_DATA_ROOT`，已有草稿不被初始化覆盖。“拓扑名单”支持原Markdown和JSON，JSON也可传给批处理入口的 `--topology`。自动化使用独立无界面浏览器验证操作流程和保存回读，实际触摸板手感由用户核验。拓扑编辑器资源说明见 [tools/topology_editor/README.md](tools/topology_editor/README.md)，历史设计与实验索引见 [docs/README.md](docs/README.md)。

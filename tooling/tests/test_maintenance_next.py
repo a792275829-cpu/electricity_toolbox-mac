@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -219,6 +220,132 @@ r.run(['fixture'],report=Path({str(report)!r}))
                         or any(token in shared for token in quoted),
                         f'{key} 未被任何代码读取',
                     )
+
+    @staticmethod
+    def _tracked_markdown_files():
+        raw = subprocess.check_output(
+            ['git', '-c', 'core.quotepath=false', 'ls-files', '*.md'],
+            cwd=ROOT,
+            text=True,
+        )
+        return [line for line in raw.splitlines() if line and (ROOT / line).is_file()]
+
+    @staticmethod
+    def _slugify_heading(text):
+        cleaned = re.sub(r'`', '', text.strip().lower())
+        return ''.join(
+            '-' if ch == ' ' else ch
+            for ch in cleaned
+            if ch.isalnum() or ch in (' ', '-', '_')
+        )
+
+    def test_markdown_internal_links_and_anchors_exist(self):
+        """所有受版本控制的 Markdown 内部链接与锚点必须有效。"""
+        md_files = self._tracked_markdown_files()
+        headings = {}
+        for rel in md_files:
+            hs = set()
+            for line in (ROOT / rel).read_text(encoding='utf-8').splitlines():
+                match = re.match(r'^#{1,6}\s+(.*)$', line)
+                if match:
+                    hs.add(self._slugify_heading(match.group(1)))
+            headings[rel] = hs
+
+        link_re = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
+        failures = []
+        for rel in md_files:
+            path = ROOT / rel
+            for idx, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                for match in link_re.finditer(line):
+                    target = match.group(1).strip()
+                    if target.startswith(('http://', 'https://', 'mailto:')):
+                        continue
+                    path_part, _, anchor = target.partition('#')
+                    if not path_part:
+                        target_rel = rel
+                    else:
+                        resolved = (path.parent / path_part).resolve()
+                        if not resolved.exists():
+                            failures.append(f'{rel}:{idx} 断链 -> {target}')
+                            continue
+                        try:
+                            target_rel = resolved.relative_to(ROOT.resolve()).as_posix()
+                        except ValueError:
+                            continue
+                    if anchor and target_rel in headings:
+                        if (
+                            self._slugify_heading(anchor) not in headings[target_rel]
+                            and anchor.lower() not in headings[target_rel]
+                        ):
+                            failures.append(f'{rel}:{idx} 断锚点 -> {target}')
+        self.assertEqual(failures, [], '\n'.join(failures))
+
+    def test_active_docs_do_not_reference_removed_symbols(self):
+        """活跃文档不得残留已移除的 Tk/旧模块符号或失效启动参数。"""
+        forbidden = (
+            'native_bridge.py',
+            'ui_tasks.py',
+            'remote_updater.py',
+            '--accessibility-probe',
+            '--ui-reference',
+            'toolbox_native_excel.py',
+            'toolbox_native_write.py',
+            'toolbox_workbook_inspection.py',
+            '与 Tcl/Tk',
+            'Tk 界面层',
+        )
+        violations = []
+        for rel in self._tracked_markdown_files():
+            if rel in ('CHANGELOG.md', 'AGENTS.md') or rel.startswith('docs/') or '/docs/' in rel:
+                continue
+            for idx, line in enumerate((ROOT / rel).read_text(encoding='utf-8').splitlines(), 1):
+                for token in forbidden:
+                    if token in line:
+                        violations.append(f'{rel}:{idx} 包含已废弃引用 {token!r}')
+        self.assertEqual(violations, [], '\n'.join(violations))
+
+    def test_docs_directories_have_complete_readme_indexes(self):
+        """每个 docs/ 目录都必须提供 README.md，并索引该目录下所有受版本控制的文档。"""
+        docs_groups = {}
+        for rel in self._tracked_markdown_files():
+            parts = Path(rel).parts
+            if 'docs' not in parts:
+                continue
+            docs_idx = parts.index('docs')
+            docs_dir = Path(*parts[: docs_idx + 1]).as_posix()
+            docs_groups.setdefault(docs_dir, []).append(rel)
+
+        self.assertTrue(docs_groups)
+        missing = []
+        for docs_dir, files in sorted(docs_groups.items()):
+            index_path = ROOT / docs_dir / 'README.md'
+            if not index_path.is_file():
+                missing.append(f'{docs_dir}/README.md 缺失')
+                continue
+            index_text = index_path.read_text(encoding='utf-8')
+            for rel in files:
+                sub = Path(rel).relative_to(docs_dir).as_posix()
+                if sub == 'README.md':
+                    continue
+                if sub not in index_text:
+                    missing.append(f'{docs_dir}/README.md 未索引 {sub}')
+        self.assertEqual(missing, [], '\n'.join(missing))
+
+    def test_root_readme_indexes_all_catalog_tools(self):
+        """根 README 必须索引 catalog.py 中的全部工具且链接到存在的模块 README。"""
+        from toolbox.catalog import default_catalog
+
+        root_readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        missing = []
+        for tool in default_catalog():
+            match = re.search(rf'\[{re.escape(tool.name)}\]\(([^)]+)\)', root_readme)
+            if not match:
+                missing.append(f'根 README 未索引工具: {tool.name}')
+                continue
+            target = ROOT / match.group(1).strip()
+            if not target.is_file():
+                missing.append(f'根 README 工具链接不存在: {tool.name} -> {match.group(1)}')
+        self.assertEqual(missing, [], '\n'.join(missing))
 
 
 if __name__ == '__main__':

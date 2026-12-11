@@ -70,4 +70,4 @@ D+1 的供需快照通过发布时间校验后，模型使用预测日供需的�
 
 ## 登录态与测试
 
-本模块独立维护 `auth_state.json`、锁和 `.browser-profile/`。测试随 `tooling/run_tests.py --suite forecast` 运行。
+本模块独立维护 `auth_state.json`、锁和 `.browser-profile/`。广电网现货系统接口说明见 [gdfire_api.md](gdfire_api.md)。测试随 `tooling/run_tests.py --suite forecast` 运行。
