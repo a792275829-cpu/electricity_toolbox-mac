@@ -347,6 +347,38 @@ r.run(['fixture'],report=Path({str(report)!r}))
                 missing.append(f'根 README 工具链接不存在: {tool.name} -> {match.group(1)}')
         self.assertEqual(missing, [], '\n'.join(missing))
 
+    def test_no_orphan_tracked_markdown_docs(self):
+        """所有受版本控制的 Markdown 文档（顶层入口除外）必须可从其他文档链接到达。"""
+        entry_allowlist = {
+            'README.md',
+            'AGENTS.md',
+            'CHANGELOG.md',
+            'CODE_OF_CONDUCT.md',
+            'CONTRIBUTING.md',
+            'SECURITY.md',
+            '.github/pull_request_template.md',
+            'packaging/tauri/release_notes.md',
+        }
+        md_files = self._tracked_markdown_files()
+        link_re = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
+        referenced = set()
+        for rel in md_files:
+            path = ROOT / rel
+            text = path.read_text(encoding='utf-8')
+            for match in link_re.finditer(text):
+                target = match.group(1).strip().split('#', 1)[0]
+                if not target or target.startswith(('http://', 'https://', 'mailto:')):
+                    continue
+                resolved = (path.parent / target).resolve()
+                try:
+                    referenced.add(resolved.relative_to(ROOT.resolve()).as_posix())
+                except ValueError:
+                    pass
+        orphans = [
+            rel for rel in md_files if rel not in entry_allowlist and rel not in referenced
+        ]
+        self.assertEqual(orphans, [], '发现孤儿文档（无上游链接）：\n' + '\n'.join(orphans))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -68,10 +68,10 @@
 ## 文档
 
 - 根 `README.md` 只放全局内容：项目简介、DMG 与源码安装、启动、账号与登录、输出位置、迁移、代理、常见问题和测试；工具的操作步骤、字段口径、写入口径和故障处理写在该工具目录的 `README.md`，根 README 只保留索引链接。
-- 修改工具行为时同步该工具的模块 README；改动安装、登录、打包发布或测试入口时，同步根 README、`tooling/README.md`、`desktop/README.md`、`packaging/tauri/README.md` 中对应的一处，不要在多处各写一份操作步骤。
-- 模块 README 描述当前行为，不写“取消／移除／上一版改成”这类变更史；历史设计、计划和性能测量放各自的 `docs/`，并在该目录 `README.md` 标注状态与失效提示。
-- 文档里的路径、命令、默认值必须能在仓库中验证；`config.example.json` 只列真正被代码读取的字段（`tooling/tests/test_maintenance_next.py` 会检查）。
-- 新增工具目录时要同时提供该模块的 `README.md`，并在根 README 的索引表中登记。
+- 修改工具行为时同步该工具的模块 README；改动安装、登录、公共模块、打包发布或测试入口时，同步根 `README.md`、`toolbox_shared/README.md`、`电力工具箱/README.md`、`tooling/README.md`、`desktop/README.md`、`packaging/tauri/README.md` 中对应的一处（构建、发布、增量补丁与体积细则单一收敛在 `packaging/tauri/README.md`），不要在多处各写一份操作步骤。
+- 模块 README 描述当前行为，不写“取消／移除／上一版改成”这类变更史；历史设计、计划和性能测量放各自的 `docs/`（跨模块路线图放根 `docs/`），并在该目录 `README.md` 标注状态与失效提示。
+- 文档里的路径、命令、默认值必须能在仓库中验证；`tooling/tests/test_maintenance_next.py` 自动守卫 `config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号、`docs/` 索引完整性、孤儿文档以及根 README 与 `catalog.py` 16 工具的一致性。
+- 新增工具目录时要同时提供该模块的 `README.md`，并在根 README 的索引表中登记；新增其他受版本控制的 `.md` 必须从对应入口文档链接可达。
 
 ## 安装包体积与压缩
 

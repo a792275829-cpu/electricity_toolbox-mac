@@ -79,42 +79,14 @@ AX 验收要求控制端已有 macOS 辅助功能权限，只允许操作离线�
 
 全部通过返回 0；结果为 `logs/webview-accessibility-summary.json`，完整 AX 树为 `logs/webview-ax-*.json`。当前首个页面六项主验收和反向日期／取消两项附加验收通过；这不代表其他模块、真实登录取数或所有 macOS 版本已经验证。测量与限制见[试用验证记录](docs/2026-11-17-webview-accessibility.md)。
 
-## 本地构建
+## 构建、发布与应用内更新
 
-在目标原生构建机执行：
+本地构建命令、资源包裁剪（`prune_runtime.py`、`subset_font.py`、`forecast_seed.py`）、GitHub Actions 正式发布步骤、增量补丁策略与安装包体积测量均统一维护在 [打包与发布说明](../packaging/tauri/README.md)。
 
-```sh
-python packaging/tauri/prepare_payload.py --target aarch64-apple-darwin
-cd desktop
-npm ci
-npm run build -- --bundles app
-cd ..
-python packaging/tauri/build_dmg.py desktop/src-tauri/target/release/bundle/macos/电力工具箱.app --output dist
-```
+桌面端客户端与用户侧要点：
 
-构建机需要 `uv`、Node/npm、Rust 和根目录 Python 依赖；`.venv` 里装有 `fontTools` 时打包会把兜底中文字体裁成 GB2312 子集（23.96 → 5.47 MiB），没有则保留完整字体并打印警告。资源输出到 Git 忽略的 `desktop/src-tauri/payload/`；安装包位于 `desktop/src-tauri/target/release/bundle/`，指定 `--target` 时多一层目标目录。体积测量与裁剪细则见 [打包与发布说明](../packaging/tauri/README.md#安装包体积控制)。
-
-`payload/runtime/` 只保留一份 Node：Python Playwright 轮子自带的 `driver/node`，业务 JS 脚本通过 `toolbox.runtime.node_executable()` 复用它；打包时 `prune_runtime.py` 会删除独立暂存的 `runtime/node`、`pip`/`setuptools`、Tcl/Tk、Python 头文件和重复的 `python3` 副本。
-
-DMG 内部仍需构建 `.app` 作为中间产物，并保留 macOS ad-hoc 代码签名；不生成或分发独立 App 压缩包。
-
-## GitHub 发布与应用内更新
-
-仓库：a792275829-cpu/electricity-toolbox-scripts。`.github/workflows/desktop-ci.yml` 执行Mac 原生检查；`desktop-release.yml` 由版本标签或指定已有标签触发。
-
-1. 提交需要分发的源码和桌面相关文件，先让 Desktop checks 通过。当前工作区中的未提交、未跟踪业务源码不会自动出现在 GitHub 的构建机上。
-2. `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "具体新增或修复内容"` 同步 npm、Tauri、Cargo、锁文件版本和根目录 `CHANGELOG.md`；多项变更重复传入 `--notes`。补充实际验证结果，提交这些修改。
-3. 执行 `.venv/bin/python packaging/tauri/version.py check --tag vX.Y.Z --require-notes`，再创建并推送对应标签 `vX.Y.Z`。发布流程自动提取该版本日志并拼接通用安装说明，缺少日志时阻止发布。
-4. Actions 创建草稿 → Mac arm64 原生构建 → 生成完整 DMG 与校验文件 → 为最近三个正式版本生成适用的直达补丁并实际还原验签 → 上传完整包、补丁与 `update-manifest.json` → 核对 GitHub 附件摘要、索引与大小 → 发布。校验器继续拒绝独立 App 压缩包、`.sig` 及旧 `latest.json`。
-5. 新版客户端请求 GitHub API `/releases/latest`，只提示数字版本更高的正式版。API 返回 HTTP 403／429 时，自动通过 GitHub 正式版页面与附件列表检测，并从附件 HEAD 响应读取精确大小，继续校验 GitHub 公布的 SHA-256；不需要客户端令牌。备用检测失败保留原始 HTTP 错误。自动检查错误保持安静，菜单手动检查显示具体错误。
-
-构建失败保留草稿，不发布不完整版本。不再使用 Tauri 更新签名私钥，也不上传 `.app.tar.gz`、`.sig` 或 `latest.json`。不要在客户端内置 GitHub PAT。
-
-日常补丁包含基准／目标版本、完整文件摘要、权限与符号链接清单及变化文件。客户端验证 GitHub 索引摘要和每个补丁摘要，选择总下载量最小且小于完整包的路径；可直达，也可连续应用历史补丁。每步严格检查旧应用与还原结果，任何不匹配均回退完整 DMG，取消操作不回退。完整包每个版本都保留，历史补丁附件不得清理，否则旧版会退回完整更新。跨主／次版本默认全量；同系列重大更新可在 Actions 手动发布时选择 `full_only`。0.1.10 及更早更新器需要先完整升级一次。
-
-增量只修改临时应用副本；自动更新等待旧进程退出后复用镜像内安装器及其回滚逻辑，不会在线覆盖运行中的应用或业务数据。没有新增依赖、管理员权限或客户端令牌。
-
-Mac 当前采用 ad-hoc 签名，尚未使用 Apple Developer ID 或公证；首次打开仍可能需要在系统“隐私与安全性”中允许。
+- 仅发布 Apple 芯片 macOS 完整 DMG、`.dmg.sha256`、`update-manifest.json` 与增量补丁（`.patch.tar.xz`）；采用 ad-hoc 签名，首次打开可能需在系统“隐私与安全性”中允许。
+- 客户端启动或手动检查更新时请求 GitHub `/releases/latest`（遇 HTTP 403/429 自动回退正式版页面检测，无需客户端令牌），自动选择总下载量最小且小于完整包的升级路径；补丁不适用、旧应用被修改或校验失败时自动回退完整 DMG（用户取消不回退）。
 
 ## 数据与更新行为
 

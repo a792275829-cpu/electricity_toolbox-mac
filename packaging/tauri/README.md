@@ -1,6 +1,25 @@
 # 桌面构建与发布
 
-见 `../../desktop/README.md`。
+桌面端日常操作与源码调试见 [desktop/README.md](../../desktop/README.md)；本文件是本地构建、GitHub 发布、增量补丁与安装包体积控制的唯一细则文档。
+
+## 本地构建与发布步骤
+
+在 Apple 芯片原生构建机执行本地 DMG 构建（需要 `uv`、Node/npm、Rust 和根目录 `.venv`）：
+
+```sh
+.venv/bin/python packaging/tauri/prepare_payload.py --target aarch64-apple-darwin
+cd desktop && npm ci && npm run build -- --bundles app && cd ..
+.venv/bin/python packaging/tauri/build_dmg.py desktop/src-tauri/target/release/bundle/macos/电力工具箱.app --output dist
+```
+
+GitHub 正式发布流程（`.github/workflows/desktop-ci.yml` 与 `desktop-release.yml`）：
+
+1. 提交源码并通过 Desktop checks。
+2. 运行 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更内容" --highlight "发布要点"` 同步版本与 `CHANGELOG.md`，提交变更。
+3. 运行 `.venv/bin/python packaging/tauri/version.py check --tag vX.Y.Z --require-notes`，创建并推送标签 `vX.Y.Z`。
+4. Actions 在 `macos-15` 原生构建 DMG、为最近三个同系列正式版生成并验签直达补丁、上传附件并核对摘要后发布。
+
+## 脚本与资源职责
 
 - `build_support.py`：Mac 构建共用的源码导出、隐私排除、哈希、下载和解包逻辑。
 - `prepare_payload.py`：干净导出源码，在目标系统构建锁定运行环境及浏览器。

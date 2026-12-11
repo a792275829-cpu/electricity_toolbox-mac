@@ -61,3 +61,7 @@ auth_state.json / auth_state.json.lock / .browser-profile-uploader/   # 目录�
 真实配置及登录态保存在本地忽略目录，不进入版本控制。
 
 目录预览和上传明确排除名称含“节点电价”的 Excel，避免将断面分析的节点价格文件作为私有数据上传。手工批量选择仍按用户明确选择的文件提交。状态回读的已上传总数仅供参考，不能据此证明本次每个文件导入成功。
+
+## 测试
+
+Node 单元测试可在本目录运行 `npm test`，集成契约测试随 `tooling/run_tests.py --suite toolbox` 运行。
