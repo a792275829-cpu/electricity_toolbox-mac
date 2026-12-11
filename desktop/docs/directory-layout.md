@@ -2,7 +2,7 @@
 
 ## 源码工程
 
-原版各业务工具的目录和启动入口保持原位，供原版与桌面版共同使用。
+各业务工具目录和启动入口保持原位，供源码调试与桌面版共同使用。
 
 ```text
 desktop/
@@ -31,7 +31,7 @@ Mac 用户目录：`~/Library/Application Support/com.electricity.toolbox`。
   data/                 用户拥有的运行数据，更新保留
     .toolbox/qingneng/   共享账号（不共享浏览器 profile）
     电力工具箱/         文件选择器设置
-    各原版模块目录/      配置、独立登录态、profile、数据总表、输出
+    各业务模块目录/      配置、独立登录态、profile、数据总表、输出
   samples/              各模块的独立测试文件与说明
   state/                目录版本、安装清单及迁移事务记录
   backups/              原配置、迁移记录和源码更新备份
@@ -40,7 +40,7 @@ Mac 用户目录：`~/Library/Application Support/com.electricity.toolbox`。
   development/          开发版独立使用同样的 v2 结构
 ```
 
-数据中保留原模块中文名称、内部相对路径和输出文件名。源代码和静态模板从 `app/` 读取；需要写入的内部路径统一通过 `toolbox_shared.storage.data_path()`，Node 上传模块使用对应的 `storage-paths.mjs`。它们只在桌面进程设置 `TOOLBOX_CODE_ROOT`、`TOOLBOX_DATA_ROOT` 时生效。外部工作簿路径保持原值，原版源码启动没有这些变量时保持原行为。
+数据中保留模块中文名称、内部相对路径和输出文件名。源代码和静态模板从 `app/` 读取；需要写入的内部路径统一通过 `toolbox_shared.storage.data_path()`，Node 上传模块使用对应的 `storage-paths.mjs`。它们只在桌面进程设置 `TOOLBOX_CODE_ROOT`、`TOOLBOX_DATA_ROOT` 时生效；外部工作簿路径保持原值，源码直接启动未设置这些变量时保持默认相对路径行为。
 
 开发版直接执行仓库源码，数据保存在 `development/data/`，修改 Python 后重启即可，不需要打包。开发数据与已安装版本的数据独立；首次测试可从旧版工作目录复制一份，再执行目录迁移。不会在每次启动时覆盖开发配置。
 
@@ -54,4 +54,4 @@ Mac 用户目录：`~/Library/Application Support/com.electricity.toolbox`。
 
 手动迁移只使用 `python packaging/tauri/workspace_layout.py 用户目录`；执行前关闭对应工具箱及其浏览器任务。此命令不构建或打包。旧安装包不认识 v2 结构，因此先在 `development/` 验证，正式用户目录由后续新版启动时迁移。
 
-测试样例迁入新版使用 `migrate_samples.py --source 原版目录 --destination 用户目录 --app-home`。预测数据迁入 `用户目录/data/`。发布样例包仍单独分发，不将真实账号和业务数据纳入通用发行源码。
+测试样例迁入新版使用 `migrate_samples.py --source 源码目录 --destination 用户目录 --app-home`。预测数据迁入 `用户目录/data/`。发布样例包仍单独分发，不将真实账号和业务数据纳入通用发行源码。

@@ -1,6 +1,17 @@
 # Tauri 桌面版
 
-桌面版采用两层架构：Tauri + WebView/React 主界面（16 个业务页、任务中心、账号、诊断、日志、每日工作流与 WPS 配置器）与独立 Python 业务服务（`service_bridge.py` + `ToolboxService`）。仅维护 Apple 芯片 Mac（macOS 14+），架构与目录规范见 [桌面文档索引](docs/README.md)。
+桌面版采用两层架构（仅维护 macOS 14+ Apple 芯片版），目录与故障恢复规范见 [桌面文档索引](docs/README.md)：
+
+```text
+Tauri + WebView / React 主界面（desktop/src/、desktop/src-tauri/src/）
+        ↕ JSON-lines（stdin / stdout，启动校验协议版本）
+Python 业务服务（desktop/python/service_bridge.py、电力工具箱/toolbox/service.py）
+        ↕ 任务引擎（toolbox/tasks/）、按需工作进程（desktop/python/task_worker.py）
+各业务工具脚本 / toolbox_shared/ / 按需调用的 Node 上传脚本与独立浏览器
+```
+
+- **协议与隔离**：服务端仅接受白名单 `tool_id`、动作与字段；`start` 请求按唯一标识防重放，失败不自动重试并保留首条有效错误、退出码与脱敏 traceback；只读检查在后台线程池派发，不阻塞状态与取消响应；采集/分析支持进程组取消，写入/上传走协作取消。
+- **退出与保护**：正常退出前保存账号并检查不可中断的写入/上传任务；若 Python 后台已断连，外壳仍允许直接关闭或 `Cmd+Q` 退出。发行版启动前由 `prepare_workspace.py` 按清单校验托管源码，检测到本地修改时停止覆盖，恢复流程见 [启动故障恢复](docs/startup-recovery.md)。
 
 ## 日常操作
 
@@ -62,10 +73,10 @@
 ## 验证
 
 ```sh
-.venv/bin/python -m unittest discover -s desktop/tests/python -v
+.venv/bin/python tooling/run_tests.py --suite desktop
 cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
-npm --prefix desktop test
-npm --prefix desktop run web:build
+npm --prefix desktop test && npm --prefix desktop run web:build
+TOOLBOX_SMOKE=1 ./00_启动/电力工具箱.command
 ```
 
 真实取数、登录、Excel/WPS 写入、上传及跨 Mac 安装/更新须在目标环境与有效账号下业务验收；自动测试不向生产网站写入数据。

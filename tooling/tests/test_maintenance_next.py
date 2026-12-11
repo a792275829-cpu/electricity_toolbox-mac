@@ -281,7 +281,7 @@ r.run(['fixture'],report=Path({str(report)!r}))
         self.assertEqual(failures, [], '\n'.join(failures))
 
     def test_active_docs_do_not_reference_removed_symbols(self):
-        """活跃文档不得残留已移除的 Tk/旧模块符号或失效启动参数。"""
+        """活跃文档不得残留已移除的 Tk/旧模块符号、旧称谓或失效启动参数。"""
         forbidden = (
             'native_bridge.py',
             'ui_tasks.py',
@@ -293,10 +293,15 @@ r.run(['fixture'],report=Path({str(report)!r}))
             'toolbox_workbook_inspection.py',
             '与 Tcl/Tk',
             'Tk 界面层',
+            '原版和',
+            '原版与',
+            '原版源码',
+            '原版目录',
+            '各原版模块',
         )
         violations = []
         for rel in self._tracked_markdown_files():
-            if rel in ('CHANGELOG.md', 'AGENTS.md') or rel.startswith('docs/') or '/docs/' in rel:
+            if rel in ('CHANGELOG.md', 'AGENTS.md'):
                 continue
             for idx, line in enumerate((ROOT / rel).read_text(encoding='utf-8').splitlines(), 1):
                 for token in forbidden:
@@ -348,7 +353,7 @@ r.run(['fixture'],report=Path({str(report)!r}))
         self.assertEqual(missing, [], '\n'.join(missing))
 
     def test_no_orphan_tracked_markdown_docs(self):
-        """所有受版本控制的 Markdown 文档（顶层入口除外）必须可从其他文档链接到达。"""
+        """所有受版本控制的 Markdown 文档必须可从顶层入口经文档链接到达，杜绝孤岛文档。"""
         entry_allowlist = {
             'README.md',
             'AGENTS.md',
@@ -359,9 +364,9 @@ r.run(['fixture'],report=Path({str(report)!r}))
             '.github/pull_request_template.md',
             'packaging/tauri/release_notes.md',
         }
-        md_files = self._tracked_markdown_files()
+        md_files = set(self._tracked_markdown_files())
         link_re = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
-        referenced = set()
+        graph = {rel: set() for rel in md_files}
         for rel in md_files:
             path = ROOT / rel
             text = path.read_text(encoding='utf-8')
@@ -371,16 +376,26 @@ r.run(['fixture'],report=Path({str(report)!r}))
                     continue
                 resolved = (path.parent / target).resolve()
                 try:
-                    referenced.add(resolved.relative_to(ROOT.resolve()).as_posix())
+                    target_rel = resolved.relative_to(ROOT.resolve()).as_posix()
                 except ValueError:
-                    pass
-        orphans = [
-            rel for rel in md_files if rel not in entry_allowlist and rel not in referenced
-        ]
-        self.assertEqual(orphans, [], '发现孤儿文档（无上游链接）：\n' + '\n'.join(orphans))
+                    continue
+                if target_rel in md_files:
+                    graph[rel].add(target_rel)
+
+        reachable = set(entry_allowlist & md_files)
+        queue = list(reachable)
+        while queue:
+            current = queue.pop()
+            for nxt in graph.get(current, ()):
+                if nxt not in reachable:
+                    reachable.add(nxt)
+                    queue.append(nxt)
+
+        orphans = sorted(md_files - reachable)
+        self.assertEqual(orphans, [], '发现孤儿文档（无法从顶层入口到达）：\n' + '\n'.join(orphans))
 
     def test_markdown_size_and_changelog_budgets(self):
-        """长期防膨胀守卫：控制 AGENTS、README 体积、CHANGELOG 版本数并拦截历史快照散落。"""
+        """长期防膨胀守卫：控制 AGENTS、README、非 README 文档体积与 CHANGELOG 版本数。"""
         agents_bytes = (ROOT / 'AGENTS.md').stat().st_size
         self.assertLessEqual(agents_bytes, 10240, f'AGENTS.md 超出 10 KB 预算：{agents_bytes} B')
 
@@ -390,9 +405,11 @@ r.run(['fixture'],report=Path({str(report)!r}))
             len(releases), 3, f'CHANGELOG.md 仅保留最新 3 个正式版本，当前有 {len(releases)} 个'
         )
 
-        # 仅对业务字段口径极密集的早报 README 放宽至 20 KB
-        readme_budget_overrides = {
-            '每日生产经营情况汇报自动生成工具/README.md': 20480,
+        # 仅排除按版本数受控的 CHANGELOG 与机读拓扑数据文件
+        non_readme_exempt = {
+            'AGENTS.md',
+            'CHANGELOG.md',
+            '500kV断面分析/500kV节点拓扑.md',
         }
         violations = []
         date_re = re.compile(r'20\d{2}-\d{2}-\d{2}')
@@ -402,11 +419,12 @@ r.run(['fixture'],report=Path({str(report)!r}))
                 violations.append(f'禁止保留历史 superpowers 目录文档：{rel}')
             if date_re.search(Path(rel).name) and 'docs' not in parts:
                 violations.append(f'带日期的阶段快照文档须放入 docs/ 并登记索引：{rel}')
+            size = (ROOT / rel).stat().st_size
             if Path(rel).name == 'README.md':
-                limit = readme_budget_overrides.get(rel, 16384)
-                size = (ROOT / rel).stat().st_size
-                if size > limit:
-                    violations.append(f'{rel} 超出体积预算（{size} B > {limit} B）')
+                if size > 16384:
+                    violations.append(f'{rel} 超出 16 KB README 预算（{size} B > 16384 B）')
+            elif rel not in non_readme_exempt and size > 12288:
+                violations.append(f'{rel} 超出 12 KB 非 README 文档预算（{size} B > 12288 B）')
         self.assertEqual(violations, [], '\n'.join(violations))
 
 

@@ -46,7 +46,7 @@
 
 - 单一事实源：根 `README.md` 只放全局说明与 16 工具索引；工具操作与写入口径在各自 `README.md`；公共模块索引在 `toolbox_shared/README.md`；构建/发布/补丁/体积细则单一收敛在 `packaging/tauri/README.md`；跨模块路线图在 `docs/README.md`。不要在多处复写操作步骤。
 - 活跃文档只写当前行为，不堆变更史；历史研发记录放对应 `docs/` 并在 `docs/README.md` 标注状态，已完结的旧实验/计划以 Git 历史留底，不长期留在工作树。
-- `tooling/tests/test_maintenance_next.py` 自动守卫：`config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号、`docs/` 索引完整性、孤儿文档、根 README 与 `catalog.py` 16 工具一致性，以及文档体积预算（`AGENTS.md` ≤ 10 KB、普通工程/模块 README ≤ 16 KB、`CHANGELOG.md` ≤ 3 个已发布版本）。
+- `tooling/tests/test_maintenance_next.py` 自动守卫：`config.example.json` 字段一致性、全仓 Markdown 断链/断锚点、活跃文档废弃符号/旧称谓、`docs/` 索引完整性、顶层入口可达性（孤儿文档）、根 README 与 `catalog.py` 16 工具一致性，以及文档体积预算（`AGENTS.md` ≤ 10 KB、所有 `README.md` ≤ 16 KB、非 README 文档 ≤ 12 KB、`CHANGELOG.md` ≤ 3 个已发布版本）。
 
 ## 安装包体积与压缩
 
