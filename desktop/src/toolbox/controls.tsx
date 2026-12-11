@@ -5,53 +5,70 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type KeyboardEventHandler,
 } from "react";
 import { createPortal } from "react-dom";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
+import { Icon } from "./icons";
 
 export function Button({
   children,
   run,
   primary = false,
   icon = false,
+  variant = primary ? "primary" : "secondary",
+  shortcut,
   ...props
 }: {
   children: ReactNode;
   run?: () => void;
   primary?: boolean;
-  icon?: boolean;
+  icon?: boolean | ReactNode;
+  variant?: "primary" | "secondary" | "quiet" | "danger";
+  shortcut?: string;
   [key: string]: any;
 }) {
   return (
     <button
       type="button"
       {...props}
-      className={`tb-button ${primary ? "primary" : ""} ${icon ? "file-button" : ""} ${props.className ?? ""}`}
+      className={`tb-button ${variant} ${icon === true ? "file-button" : ""} ${props.className ?? ""}`}
       onClick={run}
       title={
         props.title ?? (typeof children === "string" ? children : undefined)
       }
       aria-label={
-        icon && typeof children === "string" ? children : props["aria-label"]
+        icon === true && typeof children === "string"
+          ? children
+          : props["aria-label"]
       }
     >
-      {icon ? <span aria-hidden="true">+</span> : children}
+      {icon === true ? <Icon name="plus" /> : icon}
+      {icon !== true && children}
+      {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
     </button>
   );
 }
 export function Frame({
   title,
+  actions,
   children,
   className = "",
 }: {
   title?: string;
+  actions?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <div className={`tb-frame ${className}`}>
-      {title && <h2 className="frame-caption">{title}</h2>}
+      {(title || actions) && (
+        <div className="frame-header">
+          {title && <h2 className="frame-caption">{title}</h2>}
+          {actions}
+        </div>
+      )}
       <div className="frame-body">{children}</div>
     </div>
   );
@@ -126,11 +143,15 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  className = "",
+  onKeyDown,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  className?: string;
+  onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -147,8 +168,9 @@ export function Modal({
     <dialog
       ref={ref}
       aria-label={title}
-      className={`tb-modal ${wide ? "wide" : ""}`}
+      className={`tb-modal ${wide ? "wide" : ""} ${className}`}
       onKeyDown={(event) => {
+        onKeyDown?.(event);
         // WKWebView does not consistently emit cancel for Escape in a search field.
         if (
           event.key === "Escape" &&

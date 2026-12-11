@@ -1,9 +1,18 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
 import { Button, Check, Modal, choosePath, copyText } from "./controls";
+import { ExecutionDock, TaskResults } from "./ExecutionDock";
+import { Icon } from "./icons";
 import { PageForms, TextField } from "./PageForms";
 import { WpsEditor } from "./WpsEditor";
 import { ManualMarket } from "./ManualMarket";
@@ -24,7 +33,6 @@ import {
 import "./toolbox.css";
 
 const stamp = () => new Date().toLocaleTimeString("zh-CN", { hour12: false });
-const basename = (path: string) => path.split("/").pop() ?? path;
 
 function Credentials({
   register,
@@ -419,268 +427,6 @@ function Diagnostics() {
   );
 }
 
-const TaskResults = memo(function TaskResults({ task }: { task?: Task }) {
-  const outputs: string[] = [
-    ...new Set<string>(
-      (task?.result?.outputs ?? []).filter(
-        (path: unknown) => typeof path === "string" && path,
-      ),
-    ),
-  ];
-  const missing: string[] = task?.result?.missing ?? [];
-  const thumbnail = task?.result?.thumbnail;
-  const caption = task?.result?.message;
-  if (!outputs.length && !missing.length && !caption) return null;
-  return (
-    <section className="task-results" aria-label="本次结果">
-      <span className="muted">本次结果</span>
-      {caption && !outputs.length && <span role="status">{caption}</span>}
-      {typeof thumbnail === "string" &&
-        thumbnail.startsWith("data:image/jpeg;base64,") && (
-          <img
-            className="wind-thumbnail"
-            src={thumbnail}
-            alt="本次风力预测截图预览"
-          />
-        )}
-      {outputs.map((path) => (
-        <Button
-          key={path}
-          title={path}
-          run={() => {
-            void invoke("open_path", { path }).catch((error) =>
-              message(String(error), { title: "打开结果失败", kind: "error" }),
-            );
-          }}
-        >
-          打开 {basename(path)}
-        </Button>
-      ))}
-      {!!missing.length && (
-        <span role="status">缺少场站：{missing.join("、")}</span>
-      )}
-    </section>
-  );
-});
-
-function LogConsole({
-  tool,
-  text,
-  status,
-  busy,
-  cancel,
-  cancellable,
-  version,
-  task,
-  manualLogin,
-}: {
-  tool: Tool;
-  text: string;
-  status: string;
-  busy: boolean;
-  cancel: () => void;
-  cancellable: boolean;
-  version: string;
-  task?: Task;
-  manualLogin?: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [inlineOpen, setInlineOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [copyStatus, setCopyStatus] = useState("");
-  const [now, setNow] = useState(Date.now);
-  const inlineLogRef = useRef<HTMLPreElement>(null);
-  useEffect(() => {
-    if (!copyStatus) return;
-    const timer = setTimeout(() => setCopyStatus(""), 2500);
-    return () => clearTimeout(timer);
-  }, [copyStatus]);
-  useEffect(() => {
-    if (inlineOpen && inlineLogRef.current)
-      inlineLogRef.current.scrollTop = inlineLogRef.current.scrollHeight;
-  }, [inlineOpen, text]);
-  useEffect(() => {
-    if (!busy || !task?.started_at) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [busy, task?.started_at]);
-  const started = task?.started_at ? new Date(task.started_at) : null;
-  const elapsed = started
-    ? Math.max(0, Math.floor((now - started.getTime()) / 1000))
-    : 0;
-  const header = `模块：${tool.name}  版本：${version}${started ? `  最近任务开始时间：${started.toLocaleString("sv-SE")}` : ""}\n`;
-  const contents = header + text;
-  const matches = query
-    ? contents.split("\n").filter((line) => line.includes(query))
-    : [];
-  const trimmed = text.trimEnd();
-  const showLog = busy || !!trimmed;
-  const summary =
-    trimmed.slice(trimmed.lastIndexOf("\n") + 1) || "暂无运行日志";
-  if (!showLog && !status && task?.state !== "failed") return null;
-  return (
-    <div
-      className={`task-console ${tool.id === "wps-writer" ? "wps-log" : ""}`}
-    >
-      <div className="task-feedback" hidden={!busy && !status}>
-        <span id={`${tool.id}-status`} role="status" aria-live="polite">
-          {busy && task && !terminal(task)
-            ? (taskLabels[task.state] ?? status)
-            : status}
-        </span>
-        {busy && task && !terminal(task) && (
-          <>
-            <progress
-              aria-label="任务进度"
-              max={1}
-              value={task.progress ?? undefined}
-            />
-            {task.progress != null && (
-              <span>{Math.round(task.progress * 100)}%</span>
-            )}
-            {started && (
-              <span className="muted">
-                已用 {elapsed >= 60 ? `${Math.floor(elapsed / 60)} 分 ` : ""}
-                {elapsed % 60} 秒
-              </span>
-            )}
-          </>
-        )}
-        {busy && (
-          <Button disabled={!cancellable} run={cancel}>
-            取消任务
-          </Button>
-        )}
-      </div>
-      {!busy && task?.state === "failed" && (
-        <div className="error">
-          <p role="alert">{task.error || "任务执行失败"}</p>
-          {manualLogin && needsManualLogin(task) && (
-            <Button run={manualLogin}>打开浏览器人工登录</Button>
-          )}
-          {showLog && (
-            <Button run={() => setExpanded(true)}>查看运行日志</Button>
-          )}
-        </div>
-      )}
-      {showLog && (
-        <div className="log-toolbar">
-          <span>运行日志</span>
-          <span className="log-summary" title={summary}>
-            {summary}
-          </span>
-
-          <Button
-            run={() => {
-              const errors = text
-                .split("\n")
-                .filter((line) =>
-                  /错误|失败|Error|Exception|Traceback/.test(line),
-                );
-              if (!errors.length) {
-                setCopyStatus("未发现错误行");
-                return;
-              }
-              void copyText(errors.join("\n")).then(
-                () => setCopyStatus(`已复制 ${errors.length} 行`),
-                () => setCopyStatus("复制失败"),
-              );
-            }}
-          >
-            复制错误
-          </Button>
-          <Button
-            aria-expanded={inlineOpen}
-            run={() => setInlineOpen((open) => !open)}
-          >
-            {inlineOpen ? "收起日志" : "展开日志"}
-          </Button>
-          <Button
-            run={() => {
-              setCopyStatus("");
-              setExpanded(true);
-            }}
-          >
-            查找/导出
-          </Button>
-        </div>
-      )}
-      {showLog && inlineOpen && (
-        <pre ref={inlineLogRef} className="inline-log" tabIndex={0}>
-          {text.trim() ? contents : "暂无运行日志"}
-        </pre>
-      )}
-      {!expanded && copyStatus && (
-        <p className="muted" role="status">
-          {copyStatus}
-        </p>
-      )}
-      {expanded && (
-        <Modal title="运行日志" wide onClose={() => setExpanded(false)}>
-          <div className="table-toolbar">
-            <label>
-              查找{" "}
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-            {query && <span role="status">匹配 {matches.length} 行</span>}
-            {copyStatus && <span role="status">{copyStatus}</span>}
-            <Button
-              run={() => {
-                void copyText(contents).then(
-                  () => setCopyStatus("运行日志已复制"),
-                  () => setCopyStatus("复制失败"),
-                );
-              }}
-            >
-              复制所保留日志
-            </Button>
-            <Button
-              run={() => {
-                void call<string>("ui.logs.save", {
-                  tool_id: tool.id,
-                  text: contents,
-                })
-                  .then((path) =>
-                    message(`已保存：${path}`, { title: "保存日志" }),
-                  )
-                  .catch((error) =>
-                    message(String(error), {
-                      title: "保存日志失败",
-                      kind: "error",
-                    }),
-                  );
-              }}
-            >
-              保存日志
-            </Button>
-          </div>
-          <pre className="expanded-log" tabIndex={0}>
-            {!query
-              ? contents
-              : matches.length
-                ? matches.map((line, index) => {
-                    const match = line.indexOf(query);
-                    return (
-                      <span key={index}>
-                        {line.slice(0, match)}
-                        <mark>{query}</mark>
-                        {line.slice(match + query.length)}
-                        {"\n"}
-                      </span>
-                    );
-                  })
-                : "未找到匹配内容"}
-          </pre>
-        </Modal>
-      )}
-    </div>
-  );
-}
-
 function parseManualMarket(value: unknown): Values {
   if (typeof value !== "string" || !value) return {};
   try {
@@ -738,6 +484,7 @@ export function ToolboxApp({
   const [taskDetails, setTaskDetails] = useState("");
   const [taskLogs, setTaskLogs] = useState<Record<string, string>>({});
   const [commandsOpen, setCommandsOpen] = useState(false);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [dailyOpen, setDailyOpen] = useState(false);
   const [accountStatus, setAccountStatus] = useState("");
@@ -745,6 +492,7 @@ export function ToolboxApp({
   const [wps, setWps] = useState<Values | null>(null);
   const [editorEpoch, setEditorEpoch] = useState(0);
   const [manual, setManual] = useState(false);
+  const wpsClose = useRef<(() => Promise<boolean>) | null>(null);
   const manualClose = useRef<(() => Promise<boolean>) | null>(null);
   const [updatePanel, setUpdatePanel] = useState<any>(null);
   const [error, setError] = useState("");
@@ -778,6 +526,10 @@ export function ToolboxApp({
     waiters.current.clear();
   }, [backendDisconnected]);
   const page = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (canvas.current) canvas.current.scrollTop = 0;
+  }, [current]);
   const flush = useRef<(required?: boolean) => Promise<boolean>>(
     async () => true,
   );
@@ -1161,7 +913,9 @@ export function ToolboxApp({
       await message(String(error), { title: "取消任务失败", kind: "error" });
     }
   }
-  function navigate(id: string) {
+  async function navigate(id: string) {
+    if (id === current) return true;
+    if (wpsClose.current && !(await wpsClose.current())) return false;
     const patch: Values = {};
     page.current
       ?.querySelectorAll<
@@ -1186,6 +940,7 @@ export function ToolboxApp({
         localStorage.setItem("toolbox.lastTool", id);
       } catch {}
     }
+    return true;
   }
   async function close(restart = false) {
     if (changing.current) return;
@@ -1195,6 +950,7 @@ export function ToolboxApp({
         await invoke("webview_close", { cancel: false, restart });
         return;
       }
+      if (wpsClose.current && !(await wpsClose.current())) return;
       if (manualClose.current && !(await manualClose.current())) return;
       if (!(await flush.current())) return;
       await wpsSave.current;
@@ -1563,7 +1319,7 @@ export function ToolboxApp({
   }
   async function manualLogin(toolId: string) {
     setTaskDetails("");
-    if (toolId !== current) navigate(toolId);
+    if (toolId !== current && !(await navigate(toolId))) return;
     try {
       await execute(toolId, "login");
     } catch (cause) {
@@ -1704,6 +1460,30 @@ export function ToolboxApp({
         data-tool={current}
         id="tool-page"
       >
+        <header className="tool-page-header">
+          <div className="tool-page-title">
+            <div className="tool-title-line">
+              <span className="badge">{tool.category}</span>
+              <h1 id={`tool-heading-${current}`}>
+                {current === "wps-writer" ? "WPS 写入工具" : tool.name}
+              </h1>
+            </div>
+            {tool.description && (
+              <p className="muted" title={tool.description}>
+                {tool.description}
+              </p>
+            )}
+          </div>
+          {(tool.description || tool.notes) && (
+            <Button
+              variant="quiet"
+              icon={<Icon name="info" />}
+              run={() => setNotesOpen(true)}
+            >
+              口径说明
+            </Button>
+          )}
+        </header>
         {hostError && (
           <div className="error">
             <p role="alert">{hostError}</p>
@@ -1730,9 +1510,6 @@ export function ToolboxApp({
             )}
           </div>
         )}
-        <h1 id={`tool-heading-${current}`}>
-          {current === "wps-writer" ? "WPS 写入工具" : tool.name}
-        </h1>
         {formError && (
           <p
             id="tool-form-error"
@@ -1744,112 +1521,117 @@ export function ToolboxApp({
             {formError.message}
           </p>
         )}
-        {current === "wps-writer" ? (
-          wps && (
-            <WpsEditor
-              config={wps}
+        <div className="form-canvas" ref={canvas}>
+          {current === "wps-writer" ? (
+            wps && (
+              <WpsEditor
+                config={wps}
+                closeGuard={wpsClose}
+                busy={busy}
+                onConfig={async (config) => {
+                  const pending = wpsSave.current
+                    .catch(() => {})
+                    .then(() => call<void>("wps.save", { config }));
+                  wpsSave.current = pending;
+                  await pending;
+                  setWps(config);
+                }}
+                execute={(action, values) =>
+                  execute("wps-writer", action, values, true)
+                }
+              />
+            )
+          ) : (
+            <PageForms
+              actionSlot={actionSlot}
+              tool={tool}
+              values={values}
+              setValues={update}
               busy={busy}
-              onConfig={async (config) => {
-                setWps(config);
-                const pending = wpsSave.current
-                  .catch(() => {})
-                  .then(() => call<void>("wps.save", { config }));
-                wpsSave.current = pending;
-                await pending;
+              matching={matching}
+              run={(action) => {
+                void run(action);
               }}
-              execute={(action, values) =>
-                execute("wps-writer", action, values, true)
-              }
-            />
-          )
-        ) : (
-          <PageForms
-            tool={tool}
-            values={values}
-            setValues={update}
-            busy={busy}
-            matching={matching}
-            run={(action) => {
-              void run(action);
-            }}
-            openOutput={() => {
-              void openOutput();
-            }}
-            autoMatch={() => {
-              void autoMatch();
-            }}
-            editor={() => {
-              void call("ui.section.editor", {
-                input_path: values.files?.length === 1 ? values.files[0] : null,
-              })
-                .then(() => setEditorEpoch((epoch) => epoch + 1))
-                .catch((error) =>
-                  message(String(error), {
-                    title: "浏览器编辑",
-                    kind: "error",
-                  }),
-                );
-            }}
-            manual={() => {
-              const path =
-                page.current?.querySelector<HTMLInputElement>(
-                  '[data-field="day_report"]',
-                )?.value ?? values.day_report;
-              void call<string>("ui.market.report_date", { path })
-                .then((day) => {
-                  update({
-                    day_report: path,
-                    _report_date: day,
-                    ...(day !== values._manual_report_date
-                      ? { manual_market: "" }
-                      : {}),
-                  });
-                  setManual(true);
+              openOutput={() => {
+                void openOutput();
+              }}
+              autoMatch={() => {
+                void autoMatch();
+              }}
+              editor={() => {
+                void call("ui.section.editor", {
+                  input_path:
+                    values.files?.length === 1 ? values.files[0] : null,
                 })
-                .catch((error) =>
-                  message(String(error), {
-                    title: "报告日期识别失败",
-                    kind: "error",
-                  }),
-                );
-            }}
-            resultPaths={
-              !busy && recentTask?.state === "succeeded"
-                ? recentTask.result?.outputs
-                : undefined
-            }
-            uploadPreview={uploadPreview || undefined}
-            reportDate={(path, reportError = true) => {
-              if (!path.trim()) return;
-              void call<string>("ui.market.report_date", { path })
-                .then((day) => {
-                  setForms((previous) => {
-                    const report = previous["market-report"];
-                    if (report.day_report !== path) return previous;
-                    return {
-                      ...previous,
-                      "market-report": {
-                        ...report,
-                        _report_date: day,
-                        ...(day !== report._manual_report_date
-                          ? { manual_market: "" }
-                          : {}),
-                      },
-                    };
-                  });
-                })
-                .catch((error) => {
-                  if (reportError)
-                    void message(String(error), {
+                  .then(() => setEditorEpoch((epoch) => epoch + 1))
+                  .catch((error) =>
+                    message(String(error), {
+                      title: "浏览器编辑",
+                      kind: "error",
+                    }),
+                  );
+              }}
+              manual={() => {
+                const path =
+                  page.current?.querySelector<HTMLInputElement>(
+                    '[data-field="day_report"]',
+                  )?.value ?? values.day_report;
+                void call<string>("ui.market.report_date", { path })
+                  .then((day) => {
+                    update({
+                      day_report: path,
+                      _report_date: day,
+                      ...(day !== values._manual_report_date
+                        ? { manual_market: "" }
+                        : {}),
+                    });
+                    setManual(true);
+                  })
+                  .catch((error) =>
+                    message(String(error), {
                       title: "报告日期识别失败",
                       kind: "error",
+                    }),
+                  );
+              }}
+              resultPaths={
+                !busy && recentTask?.state === "succeeded"
+                  ? recentTask.result?.outputs
+                  : undefined
+              }
+              uploadPreview={uploadPreview || undefined}
+              reportDate={(path, reportError = true) => {
+                if (!path.trim()) return;
+                void call<string>("ui.market.report_date", { path })
+                  .then((day) => {
+                    setForms((previous) => {
+                      const report = previous["market-report"];
+                      if (report.day_report !== path) return previous;
+                      return {
+                        ...previous,
+                        "market-report": {
+                          ...report,
+                          _report_date: day,
+                          ...(day !== report._manual_report_date
+                            ? { manual_market: "" }
+                            : {}),
+                        },
+                      };
                     });
-                });
-            }}
-          />
-        )}
-        <TaskResults task={recentTask} />
-        <LogConsole
+                  })
+                  .catch((error) => {
+                    if (reportError)
+                      void message(String(error), {
+                        title: "报告日期识别失败",
+                        kind: "error",
+                      });
+                  });
+              }}
+            />
+          )}
+        </div>
+        <ExecutionDock
+          actionSlot={setActionSlot}
           key={current}
           tool={tool}
           version={boot.version}
@@ -1866,6 +1648,7 @@ export function ToolboxApp({
                     : ""
           }
           task={active ?? recentTask}
+          resultTask={recentTask}
           busy={!!active || !!pending[current]}
           cancellable={!!active?.cancellable && active.state !== "cancelling"}
           manualLogin={
@@ -1908,7 +1691,16 @@ export function ToolboxApp({
                           setTaskDetails(task.id);
                         }}
                       >
-                        {taskLabels[task.state]} · {task.name}
+                        <span>
+                          {taskLabels[task.state]} · {task.name}
+                        </span>
+                        {(task.started_at || task.created_at) && (
+                          <time dateTime={task.started_at || task.created_at}>
+                            {new Date(
+                              (task.started_at || task.created_at)!,
+                            ).toLocaleTimeString("zh-CN", { hour12: false })}
+                          </time>
+                        )}
                       </button>
                       {!terminal(task) && task.cancellable && (
                         <Button

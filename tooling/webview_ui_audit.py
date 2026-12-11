@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'logs/ui-replica'
@@ -36,7 +37,8 @@ def audit(pid):
             time.sleep(.15)
     initial=wait(lambda s:len(s['nodes'])>50)
     if '离线样例' not in text(initial): raise RuntimeError('Only the isolated offline sample can be audited.')
-    workbook_root = Path.home() / 'Library/Application Support/com.electricity.toolbox/development/data/webview-ui-sample/data/上网电量抓取/输出'
+    sample_root = Path.home() / 'Library/Application Support/com.electricity.toolbox/development/data/webview-ui-sample/data'
+    workbook_root = sample_root / '上网电量抓取/输出'
     existing = set(workbook_root.rglob('*.xlsx'))
     nav=[n for n in initial['nodes'] if n['identifier'].startswith('nav-')]
     if len(nav) != 16: raise RuntimeError(f'Expected 16 tool entries, got {len(nav)}')
@@ -57,17 +59,46 @@ def audit(pid):
         fields=[x for x in s['nodes'] if x['role'] in {'AXTextField','AXCheckBox','AXRadioButton','AXTable','AXList'}]
         buttons=[x['title'] for x in s['nodes'] if x['role']=='AXButton' and x['title'] and not x['identifier'].startswith('nav-')]
         pages.append(dict(tool=tool,title=n['title'],nodes=len(s['nodes']),fields=len(fields),buttons=buttons))
-    capture('--press-id','nav-wps-writer')
-    capture('--press','添加配置')
-    wait(lambda s:any(n['title']=='添加区域' for n in s['nodes']))
-    capture('--press','添加区域')
-    wait(lambda s:any(n['title']=='来源起始单元格' for n in s['nodes']))
-    for label,value in [('来源工作表','样例来源'),('来源起始单元格','A1'),('来源结束单元格','A2'),('目标工作表','样例目标'),('目标起始单元格','B1'),('目标结束单元格','B2')]:
-        result=capture('--set',label,value)
-        if result.get('valueAfter')!=value: raise RuntimeError('Region field readback failed')
-    capture('--press','确定')
-    wait(lambda s:'样例来源' in text(s) and '样例目标' in text(s))
-    capture('--press','关闭')  # incomplete new document is never persisted
+    capture('--press-id', 'nav-wps-writer')
+    wps_path = sample_root / 'wps自动/wps_excel_to_kdocs_config.json'
+    config_name = f'AX 离线样例 {uuid4().hex[:8]}'
+    capture('--press-id', 'wps-add-config')
+    wait(lambda s: any(n['title'] == '添加区域' for n in s['nodes']))
+    capture('--press', '添加区域')
+    fields = {
+        'source_sheet': '样例来源', 'source_start': 'a1', 'source_end': 'a2',
+        'target_sheet': '样例目标', 'target_start': 'b1', 'target_end': 'b2',
+    }
+    wait(lambda s: any(n['identifier'] == 'wps-region-0-source_start' for n in s['nodes']))
+    for identifier, value in {
+        'field-name': config_name, 'field-local_file': str(workbook_root / 'AX样例.xlsx'),
+        'field-kdocs_url': 'https://www.kdocs.cn/l/ax-offline-sample',
+        **{f'wps-region-0-{key}': value for key, value in fields.items()},
+    }.items():
+        result = capture('--set-id', identifier, value)
+        if result.get('valueAfter') != value:
+            raise RuntimeError(f'WPS field readback failed: {identifier}')
+    capture('--press', '保存配置')
+    wps_state = wait(lambda s: '配置已保存' in text(s))
+    saved = next(row for row in json.loads(wps_path.read_text())['configs'] if row['name'] == config_name)
+    expected = {key: value if key.endswith('sheet') else value.upper() for key, value in fields.items()}
+    if saved['regions'] != [expected]:
+        raise RuntimeError('WPS persisted region readback failed')
+    config_id = next(n['identifier'] for n in wps_state['nodes']
+                     if n['description'] == config_name and n['identifier'].startswith('wps-config-'))
+    capture('--press-id', 'nav-online-energy')
+    wait(lambda s: has_tool_heading(s, 'online-energy'))
+    capture('--press-id', 'nav-wps-writer')
+    wait(lambda s: any(n['identifier'] == config_id for n in s['nodes']))
+    capture('--press-id', config_id)
+    wait(lambda s: any(n['identifier'] == 'wps-region-0-target_end' and n['value'] == 'B2' for n in s['nodes']))
+    # Delete only the uniquely named audit configuration from the isolated sample.
+    capture('--press', f'删除 {config_name}')
+    wait(lambda s: any(n['role'] == 'AXButton' and n['title'] == '确认删除配置' for n in s['nodes']))
+    capture('--press', '确认删除配置')
+    wait(lambda s: all(n['description'] != config_name for n in s['nodes']))
+    if any(row['name'] == config_name for row in json.loads(wps_path.read_text())['configs']):
+        raise RuntimeError('WPS sample configuration was not removed')
     capture('--press-id','nav-online-energy')
     capture('--set-id','online-energy-start','2026-11-10')
     capture('--set-id','online-energy-end','2026-11-11')
@@ -92,9 +123,11 @@ def audit(pid):
         try: readbacks.append(dict(file=path.name,value=book['汇总']['A3'].value,format=book['汇总']['A3'].number_format))
         finally: book.close()
     if [row['value'] for row in readbacks] != [12.5,13.5] or any(row['format']!='General' for row in readbacks): raise RuntimeError('XLSX readback failed')
-    capture('--press','收起辅助面板')
-    collapsed=wait(lambda s:any(n['title']=='展开辅助面板' for n in s['nodes']))
-    capture('--press','展开辅助面板')
+    if any(n['title'] == '展开辅助面板' for n in final['nodes']):
+        capture('--press', '展开辅助面板')
+        wait(lambda s: any(n['title'] == '收起辅助面板' for n in s['nodes']))
+    capture('--press', '收起辅助面板')
+    wait(lambda s: any(n['title'] == '展开辅助面板' for n in s['nodes']))
     summary=dict(pid=pid,pages=pages,checks=dict(all_pages=len(pages)==16,native_dates_and_export=True,cancellation=True,rail_toggle=True,wps_region_native_edit=True,calendar_selection=True),workbooks=readbacks,scope='isolated sample; no login, upload or production workbook writes')
     (OUTPUT/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
     print(json.dumps(summary,ensure_ascii=False,indent=2))

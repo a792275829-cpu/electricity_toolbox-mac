@@ -3,12 +3,29 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
   type Ref,
 } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
 import { Button, Modal, shiftDate } from "./controls";
 import type { Values } from "./types";
+import { marketRowAfterKey, parseMarketPaste } from "./wpsRegions";
+
+const valueTypes = ["value", "comparison"] as const;
+const marketTabs = [
+  ["day_ahead", "日前市场"],
+  ["realtime", "实时市场"],
+] as const;
+const invalidNumber = (value: unknown) => {
+  const text = String(value ?? "").trim();
+  return (
+    !!text &&
+    (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ||
+      !Number.isFinite(Number(text)))
+  );
+};
 
 export function ManualMarket({
   reportDate,
@@ -23,7 +40,9 @@ export function ManualMarket({
   onClose: () => void;
   closeGuard: Ref<() => Promise<boolean>>;
 }) {
-  const [fields, setFields] = useState<any[]>([]);
+  const [fields, setFields] = useState<
+    { key: string; name: string; unit: string }[]
+  >([]);
   const [period, setPeriod] = useState("day_ahead");
   const [data, setData] = useState<Values>({
     ...initial,
@@ -34,6 +53,9 @@ export function ManualMarket({
   const [fieldsError, setFieldsError] = useState("");
   const inputs = useRef<HTMLDivElement>(null);
   const revision = useRef(0);
+  const immediatePreview = useRef(false);
+  const savingNow = useRef(false);
+  const [pasteStatus, setPasteStatus] = useState("");
   const confirming = useRef(false);
   async function loadFields() {
     setFieldsError("");
@@ -50,6 +72,8 @@ export function ManualMarket({
   useEffect(() => {
     let stale = false;
     const currentRevision = revision.current;
+    const delay = immediatePreview.current ? 0 : 180;
+    immediatePreview.current = false;
     const timer = setTimeout(() => {
       void call<any>("ui.market.preview", { data, date: reportDate })
         .then((result) => {
@@ -64,7 +88,7 @@ export function ManualMarket({
             setError(String(error));
           }
         });
-    }, 180);
+    }, delay);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -85,12 +109,13 @@ export function ManualMarket({
   }
   function change() {
     revision.current++;
+    setPasteStatus("");
     setData(readManual());
   }
   const hasText = (record: Values, key: string, type: string) =>
     String(record[key]?.[type] ?? "").trim();
   async function confirmDiscard(text: string) {
-    if (saving || confirming.current) return false;
+    if (savingNow.current || confirming.current) return false;
     confirming.current = true;
     try {
       return await ask(text, {
@@ -107,7 +132,7 @@ export function ManualMarket({
     }
   }
   async function canClose() {
-    if (saving || confirming.current) return false;
+    if (savingNow.current || confirming.current) return false;
     const current = readManual();
     const dirty = ["day_ahead", "realtime"].some((key) =>
       fields.some((field) =>
@@ -127,7 +152,14 @@ export function ManualMarket({
     if (await canClose()) onClose();
   }
   async function save() {
-    if (saving) return;
+    if (
+      savingNow.current ||
+      confirming.current ||
+      !fields.length ||
+      fieldsError
+    )
+      return;
+    savingNow.current = true;
     revision.current++;
     setSaving(true);
     try {
@@ -141,55 +173,148 @@ export function ManualMarket({
       setPreview(null);
       setError(String(error));
     } finally {
+      savingNow.current = false;
       setSaving(false);
     }
   }
-  const filled = fields.filter(({ key }) =>
-    ["value", "comparison"].some((type) =>
-      String(data[period]?.[key]?.[type] ?? "").trim(),
-    ),
-  ).length;
+  const countFilled = (tab: string, complete = false) =>
+    fields.filter(({ key }) => {
+      const present = (type: (typeof valueTypes)[number]) =>
+        hasText(data[tab] ?? {}, key, type);
+      return complete ? valueTypes.every(present) : valueTypes.some(present);
+    }).length;
+
+  function selectPeriod(next: string) {
+    if (next === period) return;
+    revision.current++;
+    setData(readManual());
+    setPasteStatus("");
+    setPeriod(next);
+  }
+
+  function paste(
+    event: ClipboardEvent<HTMLInputElement>,
+    row: number,
+    col: number,
+  ) {
+    const matrix = parseMarketPaste(event.clipboardData.getData("text/plain"));
+    if (!matrix) return;
+    event.preventDefault();
+    const next = readManual();
+    const rows = matrix.slice(0, fields.length - row);
+    rows.forEach((cells, index) => {
+      const { key } = fields[row + index];
+      const values = { ...next[period][key] };
+      cells.slice(0, valueTypes.length - col).forEach((text, offset) => {
+        values[valueTypes[col + offset]] = text;
+      });
+      next[period][key] = values;
+    });
+    revision.current++;
+    immediatePreview.current = true;
+    setPreview(null);
+    setData(next);
+    setPasteStatus(`已从剪贴板填充 ${rows.length} 行数据`);
+  }
+
+  function moveCell(
+    event: KeyboardEvent<HTMLInputElement>,
+    row: number,
+    type: string,
+  ) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    )
+      return;
+    const next = marketRowAfterKey(
+      event.key,
+      event.shiftKey,
+      row,
+      fields.length,
+    );
+    if (next === null) return;
+    event.preventDefault();
+    const input = document.getElementById(
+      `market-${period}-${fields[next].key}-${type}`,
+    );
+    input?.focus();
+  }
+
   return (
-    <Modal title="手动填写数据" wide onClose={() => void close()}>
-      <div className="tb-tabs" role="tablist" aria-label="市场时段">
-        {[
-          ["day_ahead", "日前市场"],
-          ["realtime", "实时市场"],
-        ].map(([key, name], index, tabs) => (
-          <button
-            key={key}
-            id={`market-tab-${key}`}
-            role="tab"
-            aria-selected={period === key}
-            aria-controls={`market-panel-${key}`}
-            tabIndex={period === key ? 0 : -1}
-            disabled={saving}
-            onKeyDown={(event) => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
-                return;
-              event.preventDefault();
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? tabs.length - 1
-                    : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
-                      tabs.length;
-              const nextKey = tabs[next][0];
-              revision.current++;
-              setData(readManual());
-              setPeriod(nextKey);
-              document.getElementById(`market-tab-${nextKey}`)?.focus();
-            }}
-            onClick={() => {
-              revision.current++;
-              setData(readManual());
-              setPeriod(key);
-            }}
-          >
-            {name}
-          </button>
-        ))}
+    <Modal
+      title="手动填写数据"
+      className="market-modal"
+      wide
+      onClose={() => void close()}
+      onKeyDown={(event) => {
+        if (
+          event.key === "Enter" &&
+          event.metaKey &&
+          !event.nativeEvent.isComposing &&
+          !event.repeat
+        ) {
+          event.preventDefault();
+          void save();
+        }
+      }}
+    >
+      <div className="market-context">
+        <div className="tb-tabs" role="tablist" aria-label="市场时段">
+          {marketTabs.map(([key, name], index) => {
+            const count = countFilled(key, true);
+            const any = countFilled(key);
+            return (
+              <button
+                key={key}
+                id={`market-tab-${key}`}
+                role="tab"
+                aria-selected={period === key}
+                aria-controls={`market-panel-${key}`}
+                tabIndex={period === key ? 0 : -1}
+                disabled={saving}
+                onClick={() => selectPeriod(key)}
+                onKeyDown={(event) => {
+                  if (
+                    !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                      event.key,
+                    )
+                  )
+                    return;
+                  event.preventDefault();
+                  const nextKey =
+                    marketTabs[
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? 1
+                          : 1 - index
+                    ][0];
+                  selectPeriod(nextKey);
+                  document.getElementById(`market-tab-${nextKey}`)?.focus();
+                }}
+              >
+                {name}{" "}
+                <span
+                  className={`badge ${count && count === fields.length ? "success" : any ? "info" : ""}`}
+                >
+                  {any}/{fields.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="badge info">
+          当前：
+          {period === "day_ahead" ? reportDate : shiftDate(reportDate, -2)}{" "}
+          {period === "day_ahead" ? "日前" : "实时"}　 对比：
+          {period === "day_ahead"
+            ? shiftDate(reportDate, -1)
+            : shiftDate(reportDate, -2)}{" "}
+          日前
+        </p>
       </div>
       <div
         id={`market-panel-${period}`}
@@ -213,24 +338,17 @@ export function ManualMarket({
         {!fields.length && !fieldsError && (
           <p role="status">正在加载填写字段…</p>
         )}
-        <p className="muted">
-          当前：
-          {period === "day_ahead" ? reportDate : shiftDate(reportDate, -2)}{" "}
-          {period === "day_ahead" ? "日前" : "实时"}　 对比：
-          {period === "day_ahead"
-            ? shiftDate(reportDate, -1)
-            : shiftDate(reportDate, -2)}{" "}
-          日前
-        </p>
         {!!fields.length && (
-          <p role="status">
-            已补录 {filled} / {fields.length} 项
+          <p className="muted">
+            可从 Excel 或 WPS 复制当前值、对比值，粘贴到表格中的任意输入格。
           </p>
         )}
         <div className="table-scroll">
           <table
             key={period}
-            aria-label={period === "day_ahead" ? "日前市场数据" : "实时市场数据"}
+            aria-label={
+              period === "day_ahead" ? "日前市场数据" : "实时市场数据"
+            }
           >
             <thead>
               <tr>
@@ -242,39 +360,62 @@ export function ManualMarket({
               </tr>
             </thead>
             <tbody>
-              {fields.map((field) => (
-                <tr key={field.key}>
-                  <td>
-                    {field.name}（{field.unit}）
-                  </td>
-                  {["value", "comparison"].map((type) => (
-                    <td key={type}>
-                      <input
-                        id={`market-${period}-${field.key}-${type}`}
-                        data-market-key={field.key}
-                        data-market-type={type}
-                        aria-label={`${field.name}${type === "value" ? "当前值" : "对比值"}`}
-                        value={data[period]?.[field.key]?.[type] ?? ""}
-                        disabled={saving}
-                        onInput={change}
-                      />
+              {fields.map((field, row) => {
+                const delta = preview?.deltas?.[period]?.[field.key];
+                return (
+                  <tr key={field.key}>
+                    <td>
+                      {field.name}（{field.unit}）
                     </td>
-                  ))}
-                  <td>
-                    {formatMarketDelta(preview?.deltas?.[period]?.[field.key])}
-                  </td>
-                </tr>
-              ))}
+                    {valueTypes.map((type, col) => (
+                      <td key={type}>
+                        <input
+                          id={`market-${period}-${field.key}-${type}`}
+                          data-market-key={field.key}
+                          data-market-type={type}
+                          aria-label={`${field.name}${type === "value" ? "当前值" : "对比值"}`}
+                          value={data[period]?.[field.key]?.[type] ?? ""}
+                          disabled={saving}
+                          inputMode="decimal"
+                          aria-invalid={
+                            invalidNumber(data[period]?.[field.key]?.[type]) ||
+                            undefined
+                          }
+                          onChange={change}
+                          onPaste={(event) => paste(event, row, col)}
+                          onKeyDown={(event) => moveCell(event, row, type)}
+                        />
+                      </td>
+                    ))}
+                    <td>
+                      <span
+                        className={`market-delta ${delta > 0 ? "up" : delta < 0 ? "down" : "muted"}`}
+                      >
+                        {formatMarketDelta(delta)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      <footer>
         <Button
-          disabled={saving || !filled}
+          variant="quiet"
+          disabled={saving || !countFilled(period)}
           run={() => {
             void confirmDiscard("清空当前页签中填写的所有数值？").then(
               (confirmed) => {
                 if (!confirmed) return;
                 revision.current++;
+                setPasteStatus("");
                 setData({ ...data, [period]: {} });
               },
             );
@@ -282,14 +423,16 @@ export function ManualMarket({
         >
           清空本页
         </Button>
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <footer>
+        <span role="status" className="muted">
+          {pasteStatus}
+        </span>
+        <span className="toolbar-spacer" />
         <Button disabled={saving} run={() => void close()}>
           取消
         </Button>
         <Button
           primary
+          shortcut="⌘↩"
           disabled={saving || !fields.length || !!fieldsError}
           run={() => {
             void save();

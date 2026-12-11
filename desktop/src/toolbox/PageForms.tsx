@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { FileListCard } from "./FileListCard";
+import { Icon } from "./icons";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { invoke } from "@tauri-apps/api/core";
 import { message } from "@tauri-apps/plugin-dialog";
@@ -99,6 +102,7 @@ export function TextField({
 }
 
 type Props = {
+  actionSlot?: HTMLDivElement | null;
   tool: Tool;
   values: Values;
   setValues: (patch: Values) => void;
@@ -167,8 +171,12 @@ export function PageForms(props: Props) {
   const action = (label: string, run: () => void, field?: string) => (
     <Button
       key={label}
-      data-drop-field={field === "files" ? field : undefined}
       data-field={field}
+      icon={
+        label.startsWith("打开") ? (
+          <Icon name="external" size={14} />
+        ) : undefined
+      }
       disabled={busy && !label.startsWith("打开")}
       run={run}
     >
@@ -184,6 +192,8 @@ export function PageForms(props: Props) {
       id={`${id}-action-${taskAction}`}
       data-action={taskAction}
       primary={primary}
+      icon={<Icon name={primary ? "play" : "file"} size={14} />}
+      shortcut={primary ? "⌘↩" : undefined}
       disabled={busy}
       run={() => run(taskAction)}
     >
@@ -264,19 +274,32 @@ export function PageForms(props: Props) {
       });
     if (id === "market-report" && field === "day_report") reportDate(paths[0]);
   }
-  const drop = useRef<(paths: string[], x: number, y: number) => void>(
-    () => {},
-  );
-  drop.current = (paths, x, y) => {
-    if (busy || !paths.length || document.querySelector("dialog[open]")) return;
+  const drag = useRef<
+    (paths: string[], x: number, y: number, dropping: boolean) => void
+  >(() => {});
+  const highlighted = useRef<HTMLElement | null>(null);
+  function highlight(target: HTMLElement | null) {
+    if (highlighted.current === target) return;
+    highlighted.current?.removeAttribute("data-drag-over");
+    if (target) target.dataset.dragOver = "true";
+    highlighted.current = target;
+  }
+  drag.current = (paths, x, y, dropping) => {
+    if (busy || !paths.length || document.querySelector("dialog[open]")) {
+      highlight(null);
+      return;
+    }
     const point = document.elementFromPoint(
       x / devicePixelRatio,
       y / devicePixelRatio,
     );
     const page = point?.closest("main[data-tool]");
-    if (page?.getAttribute("data-tool") !== id) return;
-    const target =
-      point?.closest<HTMLElement>("[data-drop-field]")?.dataset.dropField;
+    if (page?.getAttribute("data-tool") !== id) {
+      highlight(null);
+      return;
+    }
+    const node = point?.closest<HTMLElement>("[data-drop-field]") ?? null;
+    const target = node?.dataset.dropField;
     const fields = [...page.querySelectorAll<HTMLElement>("[data-drop-field]")]
       .filter((node) => node.getClientRects().length > 0)
       .map((node) => node.dataset.dropField!);
@@ -295,6 +318,8 @@ export function PageForms(props: Props) {
           ).some((extension) => path.toLowerCase().endsWith(`.${extension}`)),
         ),
     );
+    highlight(!dropping && compatible.length === 1 ? node : null);
+    if (!dropping) return;
     if (compatible.length !== 1) {
       if (fields.length)
         void message("请将支持的文件直接拖到对应的文件选择项。", {
@@ -315,15 +340,29 @@ export function PageForms(props: Props) {
   };
   useEffect(() => {
     let active = true;
+    let paths: string[] = [];
     // The listener uses the current page and input state without resubscribing.
     try {
       const subscribe = getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (active && payload.type === "drop")
-          drop.current(payload.paths, payload.position.x, payload.position.y);
+        if (!active) return;
+        if (payload.type === "leave") {
+          paths = [];
+          highlight(null);
+          return;
+        }
+        if (payload.type === "enter") paths = payload.paths;
+        drag.current(
+          payload.type === "drop" ? payload.paths : paths,
+          payload.position.x,
+          payload.position.y,
+          payload.type === "drop",
+        );
+        if (payload.type === "drop") paths = [];
       });
       void subscribe.catch(() => {});
       return () => {
         active = false;
+        highlight(null);
         void subscribe.then((dispose) => dispose()).catch(() => {});
       };
     } catch {
@@ -369,7 +408,7 @@ export function PageForms(props: Props) {
     button = "选择文件",
     extensions?: string[],
     saveFile = false,
-    detail?: string,
+    detail?: ReactNode,
   ) => (
     <div
       className="file-field"
@@ -397,8 +436,22 @@ export function PageForms(props: Props) {
             />
             {v[field] && (
               <Button
-                className="quiet"
-                title="复制完整路径"
+                variant="quiet"
+                icon={
+                  <Icon
+                    name={
+                      copiedPath.field === field &&
+                      copiedPath.text === "路径已复制"
+                        ? "check"
+                        : "copy"
+                    }
+                    size={14}
+                  />
+                }
+                aria-label="复制完整路径"
+                title={
+                  copiedPath.field === field ? copiedPath.text : "复制完整路径"
+                }
                 run={() => {
                   void copyText(String(v[field])).then(
                     () => setCopiedPath({ field, text: "路径已复制" }),
@@ -406,15 +459,28 @@ export function PageForms(props: Props) {
                   );
                 }}
               >
-                {copiedPath.field === field && copiedPath.text
-                  ? copiedPath.text
-                  : "复制"}
+                {null}
               </Button>
             )}
           </div>
-          {detail && <p className="muted file-context">{detail}</p>}
+          {(detail || v[field]) && (
+            <div className="muted file-context">
+              {v[field] && (
+                <span title={String(v[field])}>
+                  {fileName(String(v[field]).replace(/\/$/, ""))}
+                </span>
+              )}
+              {detail}
+            </div>
+          )}
         </div>
         <Button
+          icon={
+            <Icon
+              name={directory || button === "打开目录" ? "folder" : "file"}
+              size={14}
+            />
+          }
           run={() => {
             if (button === "打开目录") {
               void call<string>("ui.business.directory", {
@@ -434,48 +500,11 @@ export function PageForms(props: Props) {
       </div>
     </div>
   );
-  const files = (title?: string) => (
-    <div className="file-list-container" data-drop-field="files">
-      {title && <div className="frame-caption">{title}</div>}
-      <select
-        multiple
-        aria-label={title ?? "待处理文件"}
-        className="file-list"
-        size={6}
-        value={(v._selected_files ?? []).filter((file: string) =>
-          (v.files ?? []).includes(file),
-        )}
-        onChange={(event) =>
-          update({
-            _selected_files: Array.from(event.target.selectedOptions).map(
-              (option) => option.value,
-            ),
-          })
-        }
-      >
-        {(v.files ?? []).map((file: string) => (
-          <option key={file} value={file} title={file}>
-            {fileName(file)}
-          </option>
-        ))}
-      </select>
-      <p className="muted" role="status">
-        已选{" "}
-        {
-          (v._selected_files ?? []).filter((file: string) =>
-            (v.files ?? []).includes(file),
-          ).length
-        }{" "}
-        / 共 {(v.files ?? []).length} 个文件
-      </p>
-    </div>
-  );
+  const selectedFiles = (v.files ?? []) as string[];
   const updateFiles = (paths: string[]) => {
     update({
       files: paths,
-      _selected_files: (v._selected_files ?? []).filter((file: string) =>
-        paths.includes(file),
-      ),
+      ...(id === "group-upload" ? { _selection: "", _summary: "" } : {}),
     });
     if (id !== "private-batch-upload")
       void call("ui.dialog.remember", { key: `${id}.files`, paths }).catch(
@@ -483,13 +512,22 @@ export function PageForms(props: Props) {
           message(String(error), { title: "保存文件选择失败", kind: "error" }),
       );
   };
-  const remove = () =>
-    updateFiles(
-      (v.files ?? []).filter(
-        (file: string) => !(v._selected_files ?? []).includes(file),
-      ),
-    );
-  const selectedFiles = (v.files ?? []) as string[];
+  const files = (extensions: string[], extra?: ReactNode) => (
+    <FileListCard
+      paths={selectedFiles}
+      extensions={extensions}
+      chooseLabel={id === "group-upload" ? "选择能销文件" : undefined}
+      choose={() =>
+        void choose("files", false, id !== "group-upload", extensions)
+      }
+      clear={() => updateFiles([])}
+      remove={(path) =>
+        updateFiles(selectedFiles.filter((file) => file !== path))
+      }
+      disabled={busy}
+      actions={extra}
+    />
+  );
   const fileRows = (files: string[]) => (
     <ul className="work-file-list">
       {files.map((file) => (
@@ -502,85 +540,106 @@ export function PageForms(props: Props) {
   const start = String(v.start_date ?? "");
   const end = String(v.end_date ?? "");
   let body: ReactNode;
+  let dockActions: ReactNode;
   if (id === "online-energy") {
+    dockActions = (
+      <>
+        {action("打开输出目录", openOutput)}
+        {businessAction("开始导出")}
+      </>
+    );
     body = (
       <>
-        {dates("导出日期")}
-        <div className="page-actions">
-          {businessAction("开始导出")}
-          {action("打开输出目录", openOutput)}
-        </div>
+        <Frame title="运行参数">{dates("导出日期")}</Frame>
       </>
     );
   } else if (id === "wind-forecast") {
+    dockActions = (
+      <>
+        {action("打开输出目录", openOutput)}
+        {businessAction("生成截图")}
+      </>
+    );
     body = (
       <>
-        {dates("运行日期", "run_date")}
-        <div className="page-actions">
-          {businessAction("生成截图")}
-          {action("打开输出目录", openOutput)}
-        </div>
+        <Frame title="运行参数">{dates("运行日期", "run_date")}</Frame>
       </>
     );
   } else if (id === "market-table") {
+    dockActions = <>{businessAction("开始更新")}</>;
     body = (
       <>
-        {dates("日前日期范围")}
-        {path("workbook", "市场 Excel")}
-        {options}
-        <div className="page-actions">{businessAction("开始更新")}</div>
+        <Frame title="日期与目标工作簿">
+          {dates("日前日期范围")}
+          {path("workbook", "市场 Excel")}
+        </Frame>
+        <Frame title="写入保护选项">{options}</Frame>
       </>
     );
   } else if (["spot-price", "power-benefit", "transaction-info"].includes(id)) {
     const transaction = id === "transaction-info";
     const benefit = id === "power-benefit";
+    dockActions = (
+      <>
+        {action("打开工作簿目录", openOutput)}
+        {businessAction("抓取并更新")}
+      </>
+    );
     body = (
       <>
         {transaction ? (
-          <>
+          <Frame title="日期与目标工作簿">
             {path("workbook", "目标工作簿")}
             {dates("日前日期范围", undefined, true)}
             {shiftDate(end, -3) && (
-              <p className="muted date-context">
+              <p className="badge info date-context">
                 日前 {start || "按表接续"} 至 {end}，实际{" "}
                 {shiftDate(start, -3) || "按表接续"} 至 {shiftDate(end, -3)}。
               </p>
             )}
-          </>
+          </Frame>
         ) : (
           <>
-            {dates(benefit ? "日期范围" : "更新日期", undefined, benefit)}
-            {stations.map(([key, name]) => (
-              <section className="station-setting" key={key}>
-                <Check
-                  label={name}
-                  option
-                  field={key + "_selected"}
-                  value={!!v[key + "_selected"]}
-                  onChange={(selected) =>
-                    update({ [key + "_selected"]: selected })
-                  }
-                />
-                {path(key + "_workbook", name + "工作簿")}
+            <Frame title="日期范围">
+              {dates(benefit ? "日期范围" : "更新日期", undefined, benefit)}
+            </Frame>
+            <Frame title="场站工作簿">
+              {stations.map(([key, name]) => (
+                <section
+                  className="station-setting"
+                  data-inactive={!v[key + "_selected"] || undefined}
+                  key={key}
+                >
+                  <Check
+                    label={name}
+                    option
+                    field={key + "_selected"}
+                    value={!!v[key + "_selected"]}
+                    onChange={(selected) =>
+                      update({ [key + "_selected"]: selected })
+                    }
+                  />
+                  {path(key + "_workbook", name + "工作簿")}
 
-                {props.resultPaths?.includes(v[key + "_workbook"]) && (
-                  <Button
-                    className="station-result"
-                    run={() => {
-                      const path = v[key + "_workbook"];
-                      void invoke("open_path", { path }).catch((error) =>
-                        message(String(error), {
-                          title: "打开工作簿失败",
-                          kind: "error",
-                        }),
-                      );
-                    }}
-                  >
-                    查看本次工作簿
-                  </Button>
-                )}
-              </section>
-            ))}
+                  {props.resultPaths?.includes(v[key + "_workbook"]) && (
+                    <Button
+                      className="station-result"
+                      run={() => {
+                        const path = v[key + "_workbook"];
+                        void invoke("open_path", { path }).catch((error) =>
+                          message(String(error), {
+                            title: "打开工作簿失败",
+                            kind: "error",
+                          }),
+                        );
+                      }}
+                    >
+                      查看本次工作簿
+                    </Button>
+                  )}
+                </section>
+              ))}
+            </Frame>
             {benefit && v.haifeng_selected && (
               <p className="input-notice">
                 {start
@@ -590,11 +649,7 @@ export function PageForms(props: Props) {
             )}
           </>
         )}
-        {options}
-        <div className="page-actions">
-          {businessAction("抓取并更新")}
-          {action("打开工作簿目录", openOutput)}
-        </div>
+        <Frame title="写入保护选项">{options}</Frame>
       </>
     );
   } else if (id === "guangdong-price") {
@@ -675,61 +730,67 @@ export function PageForms(props: Props) {
       0,
     );
     const uploadMode = v.mode === "upload";
+    dockActions = (
+      <>
+        {summary &&
+          v.mode !== "summary" &&
+          businessAction("预览上传文件", "preview", false)}
+        {action("打开输出目录", openOutput)}
+        {businessAction(labels[v.mode] ?? "开始执行")}
+      </>
+    );
     body = (
       <>
-        <div className="form-row">
-          <label>执行功能</label>
-          <Segments
-            label="执行功能"
-            field="mode"
-            choices={
-              summary
-                ? [
-                    ["summary", "仅汇总"],
-                    ["upload", "仅上传"],
-                    ["both", "汇总并上传"],
-                  ]
-                : [
-                    ["both", "解析并上传"],
-                    ["parse", "仅解析"],
-                    ["upload", "仅上传"],
-                  ]
-            }
-            value={v.mode}
-            onChange={(mode) => update({ mode })}
-          />
-        </div>
-        {summary ? (
-          path("input_dir", "复盘文件夹", true, "选择文件夹")
-        ) : (
-          <>
-            {path("pdf_path", "运行日报 PDF", false, "选择 PDF", ["pdf"])}
-            {path(
-              "output_path",
-              uploadMode ? "已有报价容量 Excel" : "输出 Excel",
-              false,
-              uploadMode ? "选择 Excel" : "选择位置",
-              ["xlsx"],
-              !uploadMode,
-            )}
-          </>
-        )}
-        {!summary && v.pdf_path && (
-          <p className="muted input-notice">
-            {pdfDate.path !== pdfPath
-              ? "正在识别报告日期"
-              : pdfDate.date
-                ? `报告日期 ${pdfDate.date}`
-                : "未能识别报告日期，请核对 PDF"}
-          </p>
-        )}
-        <div className="page-actions">
-          {businessAction(labels[v.mode] ?? "开始执行")}
-          {summary &&
-            v.mode !== "summary" &&
-            businessAction("预览上传文件", "preview", false)}
-          {action("打开输出目录", openOutput)}
-        </div>
+        <Frame title="执行设置">
+          <div className="form-row">
+            <label>执行功能</label>
+            <Segments
+              label="执行功能"
+              field="mode"
+              choices={
+                summary
+                  ? [
+                      ["summary", "仅汇总"],
+                      ["upload", "仅上传"],
+                      ["both", "汇总并上传"],
+                    ]
+                  : [
+                      ["both", "解析并上传"],
+                      ["parse", "仅解析"],
+                      ["upload", "仅上传"],
+                    ]
+              }
+              value={v.mode}
+              onChange={(mode) => update({ mode })}
+            />
+          </div>
+          {summary ? (
+            path("input_dir", "复盘文件夹", true, "选择文件夹")
+          ) : (
+            <>
+              {path("pdf_path", "运行日报 PDF", false, "选择 PDF", ["pdf"])}
+              {path(
+                "output_path",
+                uploadMode ? "已有报价容量 Excel" : "输出 Excel",
+                false,
+                uploadMode ? "选择 Excel" : "选择位置",
+                ["xlsx"],
+                !uploadMode,
+              )}
+            </>
+          )}
+          {!summary && v.pdf_path && (
+            <p
+              className={`badge ${pdfDate.path !== pdfPath ? "info" : pdfDate.date ? "success" : "warning"}`}
+            >
+              {pdfDate.path !== pdfPath
+                ? "正在识别报告日期"
+                : pdfDate.date
+                  ? `报告日期 ${pdfDate.date}`
+                  : "未能识别报告日期，请核对 PDF"}
+            </p>
+          )}
+        </Frame>
         {summary && preview && (
           <Frame title={`待上传文件预览（${count}）`}>
             {count === 0 && <p>未找到可上传文件，请核对复盘目录。</p>}
@@ -752,26 +813,21 @@ export function PageForms(props: Props) {
     );
   } else if (id === "trade-analysis" || id === "section-analysis") {
     const section = id === "section-analysis";
-    const fileTools = (
-      <div className="page-actions">
-        {action(
-          section ? "添加电价文件" : "添加文件",
-          () => void choose("files", false, true, ["xlsx"]),
-          "files",
-        )}
-        {!section && (
-          <Button disabled={busy || props.matching} run={autoMatch}>
-            {props.matching ? "匹配中…" : "自动匹配D和D-2"}
-          </Button>
-        )}
-        {!!selectedFiles.length && action("移除选中", remove)}
-        {!!selectedFiles.length && action("清空列表", () => updateFiles([]))}
-      </div>
+    const matchFiles = !section && (
+      <Button disabled={busy || props.matching} run={autoMatch}>
+        {props.matching ? "匹配中…" : "自动匹配D和D-2"}
+      </Button>
+    );
+    dockActions = (
+      <>
+        {action(section ? "打开结果目录" : "打开输出目录", openOutput)}
+        {businessAction("开始分析")}
+      </>
     );
     body = (
       <>
         <Frame title={section ? "节点电价文件" : "待分析文件"}>
-          {fileTools}
+          {files(["xlsx"], matchFiles)}
           {!section && v._match_rows && (
             <ul className="work-file-list">
               {v._match_rows.map(
@@ -784,7 +840,6 @@ export function PageForms(props: Props) {
               )}
             </ul>
           )}
-          {!!selectedFiles.length && files()}
         </Frame>
         {section ? (
           <Frame title="分析设置">
@@ -806,15 +861,16 @@ export function PageForms(props: Props) {
             </div>
           </Frame>
         ) : (
-          path("output_dir", "输出目录", true, "选择目录")
+          <Frame title="分析设置">
+            {path("output_dir", "输出目录", true, "选择目录")}
+          </Frame>
         )}
-        <div className="page-actions">
-          {businessAction("开始分析")}
-          {action(section ? "打开结果目录" : "打开输出目录", openOutput)}
-        </div>
+
         {section && (
           <details className="workflow-details">
-            <summary>拓扑与检修</summary>
+            <summary>
+              <Icon name="chevron" size={14} /> 拓扑与检修
+            </summary>
             <div className="page-actions">
               {action("浏览器编辑", editor)}
               {businessAction("检修登录", "login", false)}
@@ -863,11 +919,6 @@ export function PageForms(props: Props) {
           )
         ) : (
           <>
-            <div className="page-actions">
-              <Button disabled={busy || props.matching} run={autoMatch}>
-                {props.matching ? "匹配中…" : "按日期自动匹配 Excel"}
-              </Button>
-            </div>
             {reportInputs.map(([field, name, shift]) => {
               const file = v._report_match?.[field];
               const date = shiftDate(v.report_date ?? "", shift);
@@ -876,16 +927,15 @@ export function PageForms(props: Props) {
                 existing &&
                 existing.path === v[field] &&
                 existing.date !== date;
-              const state =
-                v._match_date !== v.report_date
-                  ? ""
-                  : file && file === v[field]
-                    ? "已自动匹配"
-                    : mismatch
-                      ? `日期不符，文件名日期 ${existing.date}`
-                      : v[field]
-                        ? "已填写，请核对文件日期"
-                        : "未匹配";
+              const matched =
+                v._match_date === v.report_date && file && file === v[field];
+              const state = matched
+                ? "已自动匹配"
+                : mismatch
+                  ? `日期不符，文件名日期 ${existing.date}`
+                  : v[field]
+                    ? "已填写，请核对文件日期"
+                    : "未匹配";
               return path(
                 field,
                 name,
@@ -893,7 +943,16 @@ export function PageForms(props: Props) {
                 "选择文件",
                 undefined,
                 false,
-                [date, state].filter(Boolean).join(" · "),
+                <>
+                  {date && <span>{date}</span>}
+                  {state && (
+                    <span
+                      className={`badge ${mismatch ? "warning" : matched ? "success" : ""}`}
+                    >
+                      {state}
+                    </span>
+                  )}
+                </>,
               );
             })}
             {path("template_report", "Word 模板（可选）", false, "选择文件", [
@@ -903,9 +962,28 @@ export function PageForms(props: Props) {
         )}
       </>
     );
+    dockActions = (
+      <>
+        {market &&
+          action(v.manual_market ? "查看已补录数据" : "手动填写数据", manual)}
+        {action("打开输出目录", openOutput)}
+        {businessAction(market ? "生成日报" : reportLabel)}
+      </>
+    );
     body = (
       <>
-        {inner}
+        <Frame
+          title="报告日期与来源"
+          actions={
+            !market && (
+              <Button disabled={busy || props.matching} run={autoMatch}>
+                {props.matching ? "匹配中…" : "按日期自动匹配 Excel"}
+              </Button>
+            )
+          }
+        >
+          {inner}
+        </Frame>
         {!market && (
           <div className="form-options">
             <Check
@@ -924,85 +1002,62 @@ export function PageForms(props: Props) {
             />
           </div>
         )}
-        <div className="page-actions">
-          {businessAction(market ? "生成日报" : reportLabel)}
-          {market &&
-            action(v.manual_market ? "查看已补录数据" : "手动填写数据", manual)}
-          {action("打开输出目录", openOutput)}
-        </div>
       </>
     );
   } else if (id === "group-upload" || id === "private-batch-upload") {
     const group = id === "group-upload";
+    dockActions = (
+      <>
+        {!group && !!selectedFiles.length && (
+          <span className="muted">
+            上传至 {v.unit}，共 {selectedFiles.length} 个文件
+          </span>
+        )}
+        {businessAction("开始上传")}
+      </>
+    );
     body = (
       <>
-        {group ? (
-          v._summary && <p>{v._summary}</p>
-        ) : (
-          <>
-            <div className="form-row">
-              <label>上传单元</label>
-              <Segments
-                label="上传单元"
-                field="unit"
-                choices={["海风", "鮀莲", "归湖", "东莞", "汕头", "海门"].map(
-                  (name) => [name, name],
-                )}
-                value={v.unit}
-                onChange={(unit) => update({ unit })}
-              />
-            </div>
-            <div className="form-row">
-              <label>账单类型</label>
-              <Check
-                label="月度结算单"
-                value={v.summary_type !== "none"}
-                onChange={(checked) =>
-                  update({ summary_type: checked ? "formal" : "none" })
-                }
-              />
-              <Segments
-                label="账单类型"
-                field="summary_type"
-                choices={[
-                  ["formal", "正式账单"],
-                  ["temporary", "临时账单"],
-                ]}
-                value={v.summary_type}
-                disabled={v.summary_type === "none"}
-                onChange={(summary_type) => update({ summary_type })}
-              />
-            </div>
-          </>
-        )}
-        {group && v._selection ? (
-          <ul className="work-file-list">
-            {String(v._selection)
-              .split("\n")
-              .map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-          </ul>
-        ) : selectedFiles.length ? (
-          fileRows(selectedFiles)
-        ) : (
-          <p className="muted">未选择文件</p>
-        )}
-        <div className="page-actions">
-          {action(
-            group ? "选择能销文件" : "选择文件",
-            () =>
-              void choose(
-                "files",
-                false,
-                !group,
-                group ? ["xlsx", "xls"] : ["xlsx", "xls", "csv", "pdf", "zip"],
-              ),
-            "files",
+        <Frame title="上传配置">
+          {group ? (
+            v._summary && <p>{v._summary}</p>
+          ) : (
+            <>
+              <div className="form-row">
+                <label>上传单元</label>
+                <Segments
+                  label="上传单元"
+                  field="unit"
+                  choices={["海风", "鮀莲", "归湖", "东莞", "汕头", "海门"].map(
+                    (name) => [name, name],
+                  )}
+                  value={v.unit}
+                  onChange={(unit) => update({ unit })}
+                />
+              </div>
+              <div className="form-row">
+                <label>账单类型</label>
+                <Check
+                  label="月度结算单"
+                  value={v.summary_type !== "none"}
+                  onChange={(checked) =>
+                    update({ summary_type: checked ? "formal" : "none" })
+                  }
+                />
+                <Segments
+                  label="账单类型"
+                  field="summary_type"
+                  choices={[
+                    ["formal", "正式账单"],
+                    ["temporary", "临时账单"],
+                  ]}
+                  value={v.summary_type}
+                  disabled={v.summary_type === "none"}
+                  onChange={(summary_type) => update({ summary_type })}
+                />
+              </div>
+            </>
           )}
-          {!group &&
-            !!selectedFiles.length &&
-            action("清空列表", () => updateFiles([]))}
           {group ? (
             <Check
               label="已上传数据也覆盖"
@@ -1018,13 +1073,21 @@ export function PageForms(props: Props) {
               onChange={(verify) => update({ verify })}
             />
           )}
-          {!group && !!selectedFiles.length && (
-            <span className="muted">
-              上传至 {v.unit}，共 {selectedFiles.length} 个文件
-            </span>
+        </Frame>
+        <Frame title="待上传文件">
+          {files(
+            group ? ["xlsx", "xls"] : ["xlsx", "xls", "csv", "pdf", "zip"],
           )}
-          {businessAction("开始上传")}
-        </div>
+          {group && v._selection && (
+            <ul className="work-file-list">
+              {String(v._selection)
+                .split("\n")
+                .map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+            </ul>
+          )}
+        </Frame>
       </>
     );
   }
@@ -1045,6 +1108,12 @@ export function PageForms(props: Props) {
       >
         {body}
       </div>
+      {dockActions &&
+        (props.actionSlot ? (
+          createPortal(dockActions, props.actionSlot)
+        ) : (
+          <div className="dock-actions">{dockActions}</div>
+        ))}
     </>
   );
 }
