@@ -300,7 +300,7 @@ export function ManualMarket({
                 <span
                   className={`badge ${count && count === fields.length ? "success" : any ? "info" : ""}`}
                 >
-                  {any}/{fields.length}
+                  {count}/{fields.length}
                 </span>
               </button>
             );

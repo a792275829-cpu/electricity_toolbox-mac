@@ -324,10 +324,12 @@ export function DateFields({
       const pane = box.current;
       if (!anchor || !pane) return;
       const rect = anchor.getBoundingClientRect();
-      const scroller = anchor.closest(".page-content")?.getBoundingClientRect();
+      const scroller = (
+        anchor.closest(".form-canvas") ?? anchor.closest(".page-content")
+      )?.getBoundingClientRect();
       if (
-        rect.bottom < (scroller?.top ?? 0) ||
-        rect.top > (scroller?.bottom ?? innerHeight)
+        rect.bottom <= Math.max(0, scroller?.top ?? 0) ||
+        rect.top >= Math.min(innerHeight, scroller?.bottom ?? innerHeight)
       ) {
         setPopup(null);
         return;

@@ -24,18 +24,24 @@ const regionFields = [
 const blankRegion = () =>
   Object.fromEntries(regionFields.map(([key]) => [key, ""]));
 const copy = <T,>(value: T): T => structuredClone(value);
+
+type DocumentEditorGuard = {
+  canLeave: () => Promise<boolean>;
+  operationBlockReason: () => string;
+};
+
 function DocumentEditor({
   initial,
   config,
   save,
-  canLeave,
+  guard,
   onBack,
   execute,
 }: {
   initial: Values;
   config: Values;
   save: (draft: Values) => Promise<string>;
-  canLeave: Ref<() => Promise<boolean>>;
+  guard: Ref<DocumentEditorGuard>;
   onBack: () => void;
   execute: (action: string, values: Values) => Promise<any>;
 }) {
@@ -162,10 +168,13 @@ function DocumentEditor({
     }
   }
 
+  function hasUnsavedChanges() {
+    return JSON.stringify(readDraft()) !== JSON.stringify(baseline.current);
+  }
+
   async function confirmLeave() {
     if (savingNow.current || confirming.current) return false;
-    if (JSON.stringify(readDraft()) === JSON.stringify(baseline.current))
-      return true;
+    if (!hasUnsavedChanges()) return true;
     confirming.current = true;
     try {
       return await ask("当前配置有未保存的修改，确认放弃？", {
@@ -182,7 +191,16 @@ function DocumentEditor({
     }
   }
 
-  useImperativeHandle(canLeave, () => confirmLeave);
+  useImperativeHandle(guard, () => ({
+    canLeave: confirmLeave,
+    operationBlockReason() {
+      if (savingNow.current) return "正在保存配置，请稍后重试。";
+      if (confirming.current) return "请先处理当前配置的未保存修改。";
+      return hasUnsavedChanges()
+        ? "当前配置有未保存的修改，请先保存配置。"
+        : "";
+    },
+  }));
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (
@@ -599,11 +617,13 @@ export function WpsEditor({
   );
   const [drilled, setDrilled] = useState(false);
   const [editorVersion, setEditorVersion] = useState(0);
-  const detailGuard = useRef<(() => Promise<boolean>) | null>(null);
+  const detailGuard = useRef<DocumentEditorGuard>(null);
   const persisting = useRef(false);
   const [persistBusy, setPersistBusy] = useState(false);
   async function canLeave() {
-    return !persisting.current && ((await detailGuard.current?.()) ?? true);
+    return (
+      !persisting.current && ((await detailGuard.current?.canLeave()) ?? true)
+    );
   }
   useImperativeHandle(closeGuard, () => canLeave);
   const [login, setLogin] = useState({ state: "unknown", message: "尚未检查" });
@@ -679,10 +699,17 @@ export function WpsEditor({
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
+  function canApply() {
+    const reason = persisting.current
+      ? "正在保存配置，请稍后重试。"
+      : (detailGuard.current?.operationBlockReason() ?? "");
+    setOperationError(reason);
+    return !reason;
+  }
+
   async function apply(previewOnly = false) {
-    if (!selection.length || busy || checkingAction || persisting.current)
-      return;
-    setOperationError("");
+    if (!selection.length || busy || checkingAction) return;
+    if (!canApply()) return;
     const session = await status("status");
     if (session.state !== "logged_in") {
       setConnectionOpen(true);
@@ -692,9 +719,10 @@ export function WpsEditor({
       });
       return;
     }
+    if (!canApply()) return;
     try {
       const result = await execute(previewOnly ? "preview" : "run", {
-        config: JSON.stringify(config),
+        config: JSON.stringify(configRef.current),
         selected_indexes: selected.map((index) => index + 1).join(","),
         operation: "{}",
       });
@@ -1150,7 +1178,7 @@ export function WpsEditor({
             key={editorVersion}
             initial={initialDraft}
             config={config}
-            canLeave={detailGuard}
+            guard={detailGuard}
             onBack={() => void returnToList()}
             execute={execute}
             save={save}

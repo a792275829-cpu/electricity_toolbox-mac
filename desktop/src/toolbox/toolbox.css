@@ -1019,6 +1019,13 @@
 .workflow-details > summary {
   cursor: pointer;
 }
+[data-icon="chevron"] {
+  transition: transform 140ms ease;
+}
+.workflow-details[open] > summary > [data-icon="chevron"],
+[aria-expanded="true"] > [data-icon="chevron"] {
+  transform: rotate(180deg);
+}
 .work-file-list,
 .upload-plan-group {
   margin-block: 8px;
@@ -1747,6 +1754,7 @@
   }
   .tb-button,
   .toolbox-sidebar nav button,
+  [data-icon="chevron"],
   [data-drop-field] {
     transition: none;
   }

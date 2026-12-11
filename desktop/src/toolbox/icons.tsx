@@ -33,6 +33,7 @@ export function Icon({
   return (
     <svg
       aria-hidden="true"
+      data-icon={name}
       width={size}
       height={size}
       viewBox="0 0 16 16"
