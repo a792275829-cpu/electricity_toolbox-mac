@@ -9,7 +9,12 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
 import { Button, Frame, Modal, Segments, choosePath } from "./controls";
 import { Icon } from "./icons";
-import { normalizeCell, validCell, wpsNarrow } from "./wpsRegions";
+import {
+  appendWpsTemplates,
+  normalizeCell,
+  validCell,
+  wpsNarrow,
+} from "./wpsRegions";
 import { TextField } from "./PageForms";
 import { wpsConnectionStatus, copyTableRow, type Values } from "./types";
 
@@ -604,6 +609,15 @@ function DocumentEditor({
   );
 }
 
+type WriteTarget = {
+  label: string;
+  state: "pending" | "unknown" | "verified";
+  indexes: number[];
+  ranges: string[];
+  names: string[];
+};
+type Recovery = { revision: string; targets: WriteTarget[] };
+
 export function WpsEditor({
   config,
   onConfig,
@@ -716,8 +730,76 @@ export function WpsEditor({
     return !reason;
   }
 
-  async function apply(previewOnly = false) {
-    if (!selection.length || busy || checkingAction) return;
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const readVersion = useRef(0);
+  async function readRecovery(open = false) {
+    const version = ++readVersion.current;
+    try {
+      const next = await call<Recovery | null>("wps.recovery", {
+        config: configRef.current,
+      });
+      if (version !== readVersion.current) return;
+      setRecoveryError("");
+      setRecovery(next);
+      if (next && open) setReviewOpen(true);
+      if (!next) setReviewOpen(false);
+    } catch (error) {
+      if (version === readVersion.current) setRecoveryError(String(error));
+    }
+  }
+  useEffect(() => {
+    if (!busy) void readRecovery();
+  }, [config, busy]);
+
+  async function endReview() {
+    if (
+      !recovery ||
+      !(await ask(
+        "请先逐份核对在线表格。结束后不再保留本批次的防重复写入保护，不会撤销已写数据，也不会自动续写。",
+        {
+          title: "结束本批次？",
+          kind: "warning",
+          okLabel: "已核对，结束批次",
+          cancelLabel: "继续保留",
+        },
+      ))
+    )
+      return;
+    try {
+      await call("wps.review", { revision: recovery.revision, reviewed: true });
+      setSelected([]);
+      setOperationError("");
+    } catch (error) {
+      setOperationError(String(error));
+    }
+    await readRecovery();
+  }
+
+  async function apply(previewOnly = false, retry?: WriteTarget) {
+    const indexes = retry?.indexes ?? selected;
+    if (busy || checkingAction) return;
+    if (!previewOnly && recovery && !retry) {
+      setReviewOpen(true);
+      return;
+    }
+    if (!indexes.length) return;
+    const snapshot = configRef.current;
+    if (
+      retry?.state === "unknown" &&
+      !(await ask(
+        `${retry.label}\n${retry.ranges.join("、")}\n可能已写入部分或全部数据。请先在线核对，只有确定仍需覆盖这些区域时才继续。`,
+        {
+          title: "核对结果不明的目标",
+          kind: "warning",
+          okLabel: "已核对，仍需重写",
+          cancelLabel: "取消",
+        },
+      ))
+    )
+      return;
+    if (retry) setReviewOpen(false);
     if (!canApply()) return;
     const session = await status("status");
     if (session.state !== "logged_in") {
@@ -729,15 +811,29 @@ export function WpsEditor({
       return;
     }
     if (!canApply()) return;
+    if (configRef.current !== snapshot) {
+      setOperationError("配置已变化，请重新选择目标。");
+      return;
+    }
     try {
       const result = await execute(previewOnly ? "preview" : "run", {
         config: JSON.stringify(configRef.current),
-        selected_indexes: selected.map((index) => index + 1).join(","),
-        operation: "{}",
+        selected_indexes: indexes.map((index) => index + 1).join(","),
+        operation: JSON.stringify(
+          retry
+            ? {
+                revision: recovery?.revision,
+                reviewed: retry.state === "unknown",
+              }
+            : {},
+        ),
       });
       if (previewOnly) setPreview(result);
+      else if (result) setSelected([]);
     } catch (error) {
       setOperationError(String(error));
+    } finally {
+      if (!previewOnly) await readRecovery(true);
     }
   }
   const disabled = busy || !!checkingAction || persistBusy;
@@ -940,27 +1036,45 @@ export function WpsEditor({
           连接设置
         </Button>
         <span className="toolbar-spacer" />
-        <Button
-          id="wps-writer-action-preview"
-          data-action="preview"
-          disabled={disabled || !selection.length}
-          title={!selection.length ? "请勾选要预览的配置" : undefined}
-          run={() => void apply(true)}
+        <div
+          role="group"
+          aria-label="预览与写入"
+          style={{
+            display: "inline-flex",
+            gap: "var(--space-2)",
+            marginInlineStart: "auto",
+          }}
         >
-          预览选中（{selection.length}）
-        </Button>
-        <Button
-          id="wps-writer-action-run"
-          data-action="run"
-          primary
-          icon={<Icon name="play" size={14} />}
-          shortcut="⌘↩"
-          disabled={disabled || !selection.length}
-          title={!selection.length ? "请勾选要写入的配置" : undefined}
-          run={() => void apply()}
-        >
-          写入选中（{selection.length}）
-        </Button>
+          <Button
+            id="wps-writer-action-preview"
+            data-action="preview"
+            disabled={disabled || !selection.length}
+            title={!selection.length ? "请勾选要预览的配置" : undefined}
+            run={() => void apply(true)}
+          >
+            预览选中（{selection.length}）
+          </Button>
+          <Button
+            id="wps-writer-action-run"
+            data-action="run"
+            primary
+            icon={<Icon name="play" size={14} />}
+            shortcut="⌘↩"
+            disabled={
+              disabled || !!recoveryError || (!recovery && !selection.length)
+            }
+            title={
+              recovery
+                ? "上次写入尚未核对"
+                : !selection.length
+                  ? "请勾选要写入的配置"
+                  : undefined
+            }
+            run={() => void apply()}
+          >
+            {recovery ? "核对上次写入" : `写入选中（${selection.length}）`}
+          </Button>
+        </div>
       </div>
       <div
         id="wps-connection-settings"
@@ -1005,6 +1119,12 @@ export function WpsEditor({
           </div>
         </Frame>
       </div>
+      {recoveryError && (
+        <p role="alert" className="error">
+          无法读取上次写入记录，暂不能写入：{recoveryError}{" "}
+          <Button run={() => void readRecovery()}>重新读取</Button>
+        </p>
+      )}
       {configError && (
         <p className="error" role="alert">
           配置保存失败：{configError}
@@ -1059,16 +1179,30 @@ export function WpsEditor({
                   const path = await choosePath("wps.import", "", ["json"]);
                   if (!path) return;
                   const imported = await call<Values>("wps.import", { path });
+                  const original = configRef.current;
+                  if (
+                    !(await ask(
+                      `将追加 ${imported.configs.length} 份模板，保留现有 ${original.configs.length} 份配置和连接设置。模板不含文件路径或文档链接，需重新指定来源和目标。\n${imported.configs.map((row: Values) => row.name).join("、")}`,
+                      {
+                        title: "导入写入模板",
+                        okLabel: "追加模板",
+                        cancelLabel: "取消",
+                      },
+                    ))
+                  )
+                    return;
+                  if (original !== configRef.current || !canApply()) return;
                   if (
                     await persist({
-                      ...imported,
-                      recent_urls: configRef.current.recent_urls,
-                      document_titles: configRef.current.document_titles,
+                      configs: appendWpsTemplates(
+                        original.configs,
+                        imported.configs,
+                      ),
                     })
                   )
                     return;
                   setSelected([]);
-                  setEditing(imported.configs.length ? 0 : null);
+                  setEditing(original.configs.length);
                   setEditorVersion((version) => version + 1);
                 })().catch((error) => setOperationError(String(error)));
               }}
@@ -1207,11 +1341,65 @@ export function WpsEditor({
           />
         )}
       </div>
+      {reviewOpen && recovery && (
+        <Modal title="核对上次写入" wide onClose={() => setReviewOpen(false)}>
+          <p>已回读一致的目标不会重写。续写会重新读取来源，仅处理所选目标。</p>
+          {operationError && (
+            <p className="error" role="alert">
+              {operationError}
+            </p>
+          )}
+          {recovery.targets.map((row, i) => (
+            <Frame key={i} title={row.names.join("、")}>
+              <p style={{ overflowWrap: "anywhere" }}>{row.label}</p>
+              <p>{row.ranges.join("、")}</p>
+              <strong>
+                {
+                  {
+                    verified: "已保存，回读一致",
+                    unknown: "结果不明，可能已写入，请在线核对",
+                    pending: "尚未开始",
+                  }[row.state]
+                }
+              </strong>
+              {row.state !== "verified" &&
+                (row.indexes.length ? (
+                  <Button
+                    disabled={disabled || !!recoveryError}
+                    run={() => void apply(false, row)}
+                  >
+                    {row.state === "unknown"
+                      ? "核对后重写此目标"
+                      : "仅写入此目标"}
+                  </Button>
+                ) : (
+                  <p>原配置已更改或无法唯一匹配，请人工核对，不能直接续写。</p>
+                ))}
+            </Frame>
+          ))}
+          <footer>
+            <Button
+              disabled={disabled}
+              run={() =>
+                void endReview().catch((error) =>
+                  setOperationError(String(error)),
+                )
+              }
+            >
+              结束本批次
+            </Button>
+            <Button run={() => setReviewOpen(false)}>稍后核对</Button>
+          </footer>
+        </Modal>
+      )}
       {preview && (
         <Modal title="预览写入数据" wide onClose={() => setPreview(null)}>
           <p>{preview.message}</p>
           {preview.regions?.map((region: any) => (
-            <Frame key={region.index} title={`${region.sheet}!${region.range}`}>
+            <Frame
+              key={region.index}
+              title={`${region.target} · ${region.sheet}!${region.range}`}
+            >
               <div className="preview-values">
                 <table aria-label={`${region.sheet} ${region.range}`}>
                   <thead>

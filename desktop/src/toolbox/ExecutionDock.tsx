@@ -93,7 +93,7 @@ export function ExecutionDock({
   return (
     <div className="execution-dock">
       <LogConsole {...props} />
-      <TaskResults task={resultTask} />
+      <TaskResults task={props.busy ? undefined : resultTask} />
       {actionSlot && <div className="dock-actions" ref={actionSlot} />}
     </div>
   );

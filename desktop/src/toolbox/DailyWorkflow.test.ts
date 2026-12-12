@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dailyValues, workflowConfirmation } from "./DailyWorkflow";
+import {
+  dailyValues,
+  workflowConfirmation,
+  cancelledLaunch,
+  missingDailyFiles,
+} from "./DailyWorkflow";
 
 const context = {
   dates: { d: "2027-01-01", d1: "2026-12-31", d2: "2026-12-30" },
@@ -58,5 +63,50 @@ describe("每日工作流参数", () => {
     expect(workflowConfirmation(tool, values)).toBe(
       "现货\n2026-12-31 至 2027-01-01\n/归湖.xlsx",
     );
+  });
+});
+
+describe("每日工作流恢复与预检", () => {
+  it("取消重试保留原任务号、待核对状态及已保存的参数", () => {
+    const original = {
+      tool: "market-table",
+      state: "running",
+      task: "old-task",
+      values: { workbook: "/sample/市场.xlsx" },
+    } as const;
+    expect(cancelledLaunch(original)).toEqual(original);
+    expect(
+      cancelledLaunch({ ...original, state: "failed", error: "原任务失败" }),
+    ).toMatchObject({
+      task: "old-task",
+      state: "failed",
+      error: "原任务失败",
+    });
+  });
+
+  it("仅首次取消标记本次启动已取消", () => {
+    expect(
+      cancelledLaunch({ tool: "market-table", state: "waiting", values: {} }),
+    ).toMatchObject({
+      state: "failed",
+      error: "本次启动已取消，可重试或跳过。",
+    });
+  });
+
+  it("按所选步骤和 Word 开关列出实际缺件，不拦截纯取数", () => {
+    expect(
+      missingDailyFiles(["online-energy", "trade-analysis"], {}, false),
+    ).toEqual(["D", "D-2"]);
+    expect(
+      missingDailyFiles(["trade-analysis"], { d: "D", d2: "D2" }, false),
+    ).toEqual([]);
+    expect(
+      missingDailyFiles(
+        ["report", "trade-analysis"],
+        { d: "D", d2: "D2" },
+        true,
+      ),
+    ).toEqual(["D-1"]);
+    expect(missingDailyFiles(["report"], {}, false)).toEqual([]);
   });
 });

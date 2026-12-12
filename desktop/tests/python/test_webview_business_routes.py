@@ -54,12 +54,19 @@ class BusinessRoutesTests(unittest.TestCase):
         if tool['id']=='daily-pdf-parser':p.update(pdf_path=str(self.pdf),output_path=str(self.root/'解析.xlsx'))
         if tool['id']=='report':p['template_report']=''
         if tool['id']=='section-analysis':p['topology_path']=str(self.topology)
-        if tool['id']=='wps-writer':p['config']=json.dumps({'configs':[]});p['operation']='{}'
+        if tool['id']=='wps-writer':
+            p['config']=json.dumps({'configs':[dict(name='样例配置', local_file=str(self.workbook),
+                kdocs_url='https://example.invalid/doc', regions=[dict(source_sheet='新快报',
+                source_start='A6', source_end='A6', target_sheet='样例目标', target_start='B2', target_end='B2')])]})
+            p['operation']='{}'
         return p
     def verify_route(self, tool, action):
         p=self.values(tool)
         with patch('toolbox.workflows.node_executable',return_value='node'),patch('toolbox.runtime.node_executable',return_value='node'):
             prepared=self.service.call('prepare_task',dict(tool_id=tool['id'],action=action,values=p))
+            if tool['id']=='wps-writer' and action=='run':
+                self.assertIn('example.invalid', prepared['confirmation'])
+                self.assertIn('样例目标!B2:B2', prepared['confirmation'])
             for command,cwd in plan(self.service.paths,tool['id'],action,dict(prepared['values'])):
                 self.assertTrue(Path(cwd).is_dir(),cwd)
                 for argument in command:

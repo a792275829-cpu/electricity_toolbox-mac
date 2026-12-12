@@ -46,6 +46,11 @@
   margin-bottom: 6px;
   flex-shrink: 0;
 }
+.toolbox-sidebar .daily-workflow-entry {
+  flex-shrink: 0;
+  justify-content: flex-start;
+  margin: 0 0 4px;
+}
 .toolbox-sidebar nav {
   overflow: auto;
   min-height: 0;

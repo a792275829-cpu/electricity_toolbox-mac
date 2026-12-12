@@ -45,7 +45,7 @@ class FixtureService(DesktopService):
             return {"files": []}
         if method == "ui.credentials.verify":
             return dict(text="样例模式不联网验证",kind="neutral",running=False,retry=False)
-        if method.startswith("ui.") or method in {"wps.get","wps.save","wps.import","wps.export"}:
+        if method.startswith("ui.") or method in {"wps.get","wps.save","wps.import","wps.export","wps.recovery","wps.review"}:
             return super().call(method, params)
         if method == "online_energy.settings":
             output = output_directory()

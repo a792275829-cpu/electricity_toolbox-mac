@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendWpsTemplates,
   cleanMarketCell,
   marketRowAfterKey,
   normalizeCell,
@@ -76,4 +77,25 @@ describe("WPS layout", () => {
     expect(wpsNarrow(859)).toBe(true);
     expect(wpsNarrow(860)).toBe(false);
   });
+});
+
+it("appends templates without replacing bindings or silently reusing a name", () => {
+  const row = {
+    name: "A",
+    local_file: "sample.xlsx",
+    source_url: "source",
+    kdocs_url: "target",
+  };
+  const existing = [row];
+  const next = appendWpsTemplates(existing, [row, row]);
+  expect(existing).toEqual([row]);
+  expect(next[0]).toBe(row);
+  expect(next.slice(1)).toEqual(
+    [1, 2].map((n) => ({
+      name: `A（导入 ${n}）`,
+      local_file: "",
+      source_url: "",
+      kdocs_url: "",
+    })),
+  );
 });

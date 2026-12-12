@@ -1285,6 +1285,10 @@ export function ToolboxApp({
     (item) => item.id === selectedRecord?.tool_id,
   );
   async function retry(task: Task) {
+    if (task.tool_id === "wps-writer" && task.action === "run") {
+      if (await navigate("wps-writer")) setTaskDetails("");
+      return;
+    }
     try {
       const original = await call<{
         tool_id: string;
@@ -1405,8 +1409,11 @@ export function ToolboxApp({
       setMatching(false);
     }
   }
+  // The history keeps previous artifacts; the current page must never present
+  // a preceding run's artifacts as the result of a run still in progress.
+  const completedRun = busy ? undefined : recentTask;
   const uploadPreview =
-    current === "summary-upload" && recentTask?.result?.upload_preview;
+    current === "summary-upload" && completedRun?.result?.upload_preview;
   return (
     <div className={`toolbox-app ${rail ? "with-rail" : ""}`}>
       <aside className="toolbox-sidebar">
@@ -1421,6 +1428,13 @@ export function ToolboxApp({
             </Button>
           )}
         </div>
+        <Button
+          className="daily-workflow-entry"
+          icon={<Icon name="play" size={14} />}
+          run={() => setDailyOpen(true)}
+        >
+          每日工作流
+        </Button>
         <nav aria-label="工具模块">
           {[...new Set(boot.catalog.map((item) => item.category))].map(
             (category) => (
@@ -1595,8 +1609,8 @@ export function ToolboxApp({
                   );
               }}
               resultPaths={
-                !busy && recentTask?.state === "succeeded"
-                  ? recentTask.result?.outputs
+                completedRun?.state === "succeeded"
+                  ? completedRun.result?.outputs
                   : undefined
               }
               uploadPreview={uploadPreview || undefined}
@@ -1724,7 +1738,7 @@ export function ToolboxApp({
               )}
             </>
           )}
-          {visibleTasks.some(terminal) && (
+          {visibleTasks.some((task) => task.state === "succeeded") && (
             <Button
               className="quiet"
               run={() => {
@@ -1732,12 +1746,14 @@ export function ToolboxApp({
                   (previous) =>
                     new Set([
                       ...previous,
-                      ...visibleTasks.filter(terminal).map((task) => task.id),
+                      ...visibleTasks
+                      .filter((task) => task.state === "succeeded")
+                      .map((task) => task.id),
                     ]),
                 );
               }}
             >
-              清空已完成
+              隐藏成功记录
             </Button>
           )}
         </section>
@@ -1905,7 +1921,10 @@ export function ToolboxApp({
                 }
                 run={() => void retry(selectedRecord)}
               >
-                重试任务
+                {selectedRecord.tool_id === "wps-writer" &&
+                selectedRecord.action === "run"
+                  ? "前往 WPS 核对结果"
+                  : "重试任务"}
               </Button>
             )}
             {!terminal(selectedRecord) && selectedRecord.cancellable && (

@@ -420,10 +420,14 @@ def execute_wps(paths, action, p, log):
         return dict(message=status.message, state=status.state, started=result.get("started", False))
     mappings = []
     indexes = [int(v.strip()) - 1 for v in p["selected_indexes"].split(",")]
+    from .wps_recovery import targets_for, plan_write, checkpoint, finish_pending
+    targets = targets_for(config, indexes)
+    if action == "run":
+        batch = plan_write(paths, targets, operation)
     for index in indexes:
-        if index >= len(config["configs"]):
-            raise ValueError("配置序号超出范围")
         row = config["configs"][index]
+        if not row["regions"]:
+            raise ValueError(f"配置 {index + 1} 没有写入区域")
         for region in row["regions"]:
             mappings.append(module.MappingRow(**region, kdocs_url=row["kdocs_url"], local_file=row["local_file"],
                             source_type=row["source_type"], source_url=row["source_url"]))
@@ -431,12 +435,18 @@ def execute_wps(paths, action, p, log):
     if not prepared:
         raise ValueError("所选配置没有写入区域")
     if action == "preview":
-        return dict(message=f"共 {len(prepared)} 个写入区域，涉及 {len({v.kdocs_url for v in prepared})} 份目标表格。", regions=[dict(index=v.index, sheet=v.target_sheet, range=v.target_range, values=v.values) for v in prepared])
+        return dict(message=f"共 {len(prepared)} 个写入区域，涉及 {len({v.kdocs_url for v in prepared})} 份目标表格。", regions=[
+            dict(index=v.index, target=targets[v.kdocs_url]["label"], sheet=v.target_sheet,
+                 range=v.target_range, values=v.values) for v in prepared])
     groups = {}
     for item in prepared:
         groups.setdefault(item.kdocs_url, []).append(item)
+    if groups.keys() != targets.keys() or len(prepared) != len(mappings):
+        raise ValueError("准备结果与所选目标不一致，已阻止写入。")
     for index, (url, group) in enumerate(groups.items(), start=1):
         cancellation_checkpoint()
+        # Persist before crossing the remote boundary: even a killed worker may have written.
+        checkpoint(paths, batch, targets[url], "unknown")
         result = module.write_to_wps(url, group, log, browser_mode=mode, cdp_url=cdp, overwrite=config["overwrite"])
         rows = {entry["index"]: entry for entry in result.get("results", [])}
         if not result.get("saved"):
@@ -444,5 +454,8 @@ def execute_wps(paths, action, p, log):
         for item in group:
             if item.index not in rows or module.compare_matrix(rows[item.index].get("expectedValues", item.values), rows[item.index].get("value"), item.rows, item.cols):
                 raise RuntimeError(f"回读不一致：{item.target_sheet}!{item.target_range}")
+        checkpoint(paths, batch, targets[url], "verified")
         log(f"第 {index}/{len(groups)} 份目标表格已保存，{len(group)} 个区域回读一致。")
-    return dict(message=f"{len(prepared)} 个区域已保存，回读核对一致")
+    if paths is not None and all(t["state"] == "verified" for t in batch["targets"]):
+        finish_pending(paths, batch["revision"])
+    return dict(message=f"{len(prepared)} 个区域已保存，回读核对一致", targets=batch["targets"])

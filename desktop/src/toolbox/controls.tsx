@@ -264,6 +264,18 @@ export function shiftDate(value: string, offset: number): string {
 
 const parsed = (value: string) =>
   shiftDate(value, 0) ? new Date(`${value}T12:00:00`) : new Date();
+
+// Reverse clicks may order a fresh range, but editing the end alone never moves the start.
+export function pickedDateRange(
+  field: "start" | "end",
+  first: string,
+  last: string,
+): [string, string] {
+  return field === "start" && first && last < first
+    ? [last, first]
+    : [first, last];
+}
+
 export function DateFields({
   start,
   end,
@@ -404,7 +416,7 @@ export function DateFields({
     const first = shiftDate(a.current?.value ?? start, 0);
     setPopup({
       field: side,
-      draftStart: side === "end" && (first || optional) ? first : null,
+      draftStart: side === "end" ? first : null,
     });
   }
   async function normalize(input: HTMLInputElement, side: "start" | "end") {
@@ -439,11 +451,18 @@ export function DateFields({
       setPopup({ ...popup, draftStart: value });
       return;
     }
-    let first = both || !range ? value : (popup.draftStart ?? "");
-    let last = value;
-    if (range && first && last < first) [first, last] = [last, first];
-    setErrors({ start: "", end: "" });
-    a.current!.value = first;
+    const endOnly = range && !both && popup.field === "end";
+    const draft = both || !range ? value : (popup.draftStart ?? "");
+    const [first, last] = pickedDateRange(
+      popup.field,
+      endOnly ? (a.current?.value ?? start) : draft,
+      value,
+    );
+    setErrors((previous) => ({
+      start: endOnly ? previous.start : "",
+      end: "",
+    }));
+    if (!endOnly) a.current!.value = first;
     if (range) b.current!.value = last;
     onChange(first, range ? last : undefined);
     dismiss(true);

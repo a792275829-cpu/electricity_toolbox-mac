@@ -68,3 +68,18 @@ export function marketRowAfterKey(
         : 0;
   return offset ? Math.min(length - 1, Math.max(0, row + offset)) : null;
 }
+
+/** Portable templates never replace existing bound rows or inherit their endpoints. */
+export function appendWpsTemplates<T extends { name: string }>(
+  existing: T[],
+  templates: T[],
+) {
+  const names = new Set(existing.map((row) => row.name));
+  const additions = templates.map((row) => {
+    let name = row.name;
+    for (let n = 1; names.has(name); n++) name = `${row.name}（导入 ${n}）`;
+    names.add(name);
+    return { ...row, name, local_file: "", source_url: "", kdocs_url: "" };
+  });
+  return [...existing, ...additions];
+}

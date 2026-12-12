@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
-import { Button, Modal, choosePath, shiftDate } from "./controls";
+import { Button, Check, Modal, choosePath, shiftDate } from "./controls";
 import {
   taskLabels,
   terminal,
@@ -42,6 +43,24 @@ type Step = {
 };
 type Checkpoint = { context: Context; steps: Step[] };
 const storageKey = "toolbox.dailyWorkflow.v1";
+
+// A retry that is declined must not erase evidence of the original run.
+export function cancelledLaunch(step: Step): Step {
+  if (step.state === "running" || step.state === "failed") return step;
+  return { ...step, state: "failed", error: "本次启动已取消，可重试或跳过。" };
+}
+
+export function missingDailyFiles(
+  selected: readonly ToolId[],
+  files: Partial<Context["files"]>,
+  generateWord: boolean,
+) {
+  const report = selected.includes("report") && generateWord;
+  const analysis = selected.includes("trade-analysis");
+  return days
+    .filter(([key]) => !files[key] && (report || (analysis && key !== "d1")))
+    .map(([, label]) => label);
+}
 
 export function dailyValues(
   id: ToolId,
@@ -158,6 +177,8 @@ export function DailyWorkflow({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const running = useRef(false);
   const paused = useRef(false);
   const [pausedUi, setPausedUi] = useState(false);
@@ -172,6 +193,7 @@ export function DailyWorkflow({
   }
 
   useEffect(() => {
+    if (!open) setVerified(false);
     if (!open || checkpoint || !date) return;
     let current = true;
     void call<Context>("ui.daily.context", { date }).then(
@@ -190,6 +212,7 @@ export function DailyWorkflow({
   async function launch(mode: "start" | "continue" | "retry" | "skip") {
     if (running.current) return;
     running.current = true;
+    setVerified(false);
     paused.current = false;
     setPausedUi(false);
     setBusy(true);
@@ -260,18 +283,21 @@ export function DailyWorkflow({
           mode === "skip" &&
           (step.state === "failed" || (step.state === "running" && !existing))
         ) {
-          change(index, { state: "skipped" });
+          change(index, { state: "skipped", error: undefined });
           mode = "continue";
           continue;
         }
         try {
           let taskId = step.state === "running" ? existing?.id : undefined;
           if (!taskId) {
-            change(index, {
-              state: "running",
-              task: undefined,
-              error: undefined,
-            });
+            // Persist a safety marker before dispatch, but never clear a
+            // previous unknown run while its retry is awaiting confirmation.
+            if (step.state !== "running")
+              change(index, {
+                state: "running",
+                task: undefined,
+                error: undefined,
+              });
             const tool = byId.get(step.tool)!;
             const gate = workflowConfirmation(tool, step.values);
             const output =
@@ -289,13 +315,10 @@ export function DailyWorkflow({
                 [gate, output].filter(Boolean).join("\n"),
               )) ?? undefined;
             if (!taskId) {
-              change(index, {
-                state: "failed",
-                error: "步骤未启动，可重试或跳过。",
-              });
+              change(index, cancelledLaunch(step));
               break;
             }
-            change(index, { task: taskId });
+            change(index, { task: taskId, error: undefined });
           }
           const task = await awaitTask(taskId);
           if (task.state !== "succeeded") {
@@ -307,11 +330,14 @@ export function DailyWorkflow({
           }
           change(index, {
             state: "succeeded",
+            error: undefined,
             outputs: task.result?.outputs ?? [],
           });
           mode = "continue";
         } catch (cause) {
-          change(index, { state: "failed", error: String(cause) });
+          // A rejected start or lost backend response is not proof the
+          // target was left untouched. Keep the running marker for recovery.
+          change(index, { error: String(cause) });
           break;
         }
       }
@@ -329,6 +355,44 @@ export function DailyWorkflow({
   );
   const known = tasks.find((task) => task.id === next?.task);
   const uncertain = next?.state === "running" && !known;
+  const missing = missingDailyFiles(
+    selected,
+    { ...matched, ...files },
+    !!forms.report?.generate_word,
+  );
+  async function newFlow() {
+    if (running.current || (known && !terminal(known))) return;
+    running.current = true;
+    setResetting(true);
+    try {
+      if (
+        next &&
+        !(await ask(
+          "新建会清除当前流程的进度，无法继续原流程。已完成的写入或上传不会撤销。",
+          {
+            title: "放弃当前流程？",
+            kind: "warning",
+            okLabel: "放弃并新建",
+            cancelLabel: "保留进度",
+          },
+        ))
+      )
+        return;
+      save(null);
+      setDate(defaultDate);
+      setFiles({});
+      setSuggested(null);
+      setReviewPath("");
+      setSelected([]);
+      setVerified(false);
+      setError("");
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      running.current = false;
+      setResetting(false);
+    }
+  }
   async function choose(key: DayKey | "review") {
     try {
       const value = await choosePath(
@@ -401,10 +465,25 @@ export function DailyWorkflow({
               );
             })}
           </ol>
-          {uncertain && (
-            <p role="alert">
-              上次执行结果未知。请先核对原工作簿或网站，再决定重试或跳过。
-            </p>
+          {uncertain && !busy && (
+            <>
+              <p role="alert">
+                上次执行结果未知。请先核对原工作簿或网站，避免重复写入或上传。
+              </p>
+              <div className="workflow-file">
+                <span>
+                  {workflowConfirmation(byId.get(next.tool)!, next.values ?? {})
+                    .split("\n")
+                    .join(" · ")}
+                </span>
+              </div>
+              <Check
+                label="我已核对上次执行结果"
+                value={verified}
+                disabled={resetting}
+                onChange={setVerified}
+              />
+            </>
           )}
           <div className="update-actions">
             {busy ? (
@@ -419,32 +498,35 @@ export function DailyWorkflow({
               </Button>
             ) : next && (next.state === "failed" || uncertain) ? (
               <>
-                <Button run={() => void launch("skip")}>跳过这一步</Button>
-                <Button primary run={() => void launch("retry")}>
-                  重试这一步
+                <Button
+                  disabled={resetting || (uncertain && !verified)}
+                  run={() => void launch("skip")}
+                >
+                  跳过这一步
+                </Button>
+                <Button
+                  primary={!uncertain}
+                  disabled={resetting || (uncertain && !verified)}
+                  run={() => void launch("retry")}
+                >
+                  {uncertain ? "确认未完成，重试这一步" : "重试这一步"}
                 </Button>
               </>
             ) : (
               next && (
-                <Button primary run={() => void launch("continue")}>
+                <Button
+                  primary
+                  disabled={resetting}
+                  run={() => void launch("continue")}
+                >
                   继续运行
                 </Button>
               )
             )}
             {!busy && (
               <Button
-                disabled={!!known && !terminal(known)}
-                run={() => {
-                  try {
-                    save(null);
-                    setDate(defaultDate);
-                    setFiles({});
-                    setSuggested(null);
-                    setReviewPath("");
-                  } catch (cause) {
-                    setError(String(cause));
-                  }
-                }}
+                disabled={resetting || (!!known && !terminal(known))}
+                run={() => void newFlow()}
               >
                 新建流程
               </Button>
@@ -473,9 +555,10 @@ export function DailyWorkflow({
                 {label} 清分文件
               </Button>
               <span title={files[key] || matched[key]}>
-                {(files[key] || matched[key])?.split("/").pop() ||
-                  shiftDate(date, -index) ||
-                  "未选择"}
+                {shiftDate(date, -index)} ·{" "}
+                {files[key] ? "手动指定" : matched[key] ? "已匹配" : "未匹配"}
+                {(files[key] || matched[key]) &&
+                  " · " + (files[key] || matched[key])?.split("/").pop()}
               </span>
             </div>
           ))}
@@ -512,9 +595,14 @@ export function DailyWorkflow({
               </span>
             </div>
           )}
+          {missing.length > 0 && (
+            <p role="status">
+              所选步骤还缺 {missing.join("、")} 清分文件，请在上方选择。
+            </p>
+          )}
           <Button
             primary
-            disabled={busy || !date || !selected.length}
+            disabled={busy || !date || !selected.length || !!missing.length}
             run={() => void launch("start")}
           >
             {busy ? "正在核对…" : "运行所选步骤"}

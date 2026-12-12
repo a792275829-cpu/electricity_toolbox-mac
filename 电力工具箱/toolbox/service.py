@@ -167,7 +167,8 @@ class ToolboxService:
     @staticmethod
     def confirmation(tool_id, action, p):
         if tool_id == "wps-writer" and action == "run":
-            return WRITE_CONFIRMATION
+            from .wps_recovery import describe_write
+            return (describe_write(p) + "\n\n" + WRITE_CONFIRMATION).strip()
         if tool_id == "private-batch-upload" and action == "run":
             return f"确认将 {len(p.get('files') or [])} 个文件上传到「{p.get('unit', '')}」？"
         if tool_id == "group-upload" and action == "run":
@@ -240,6 +241,8 @@ class ToolboxService:
             with self._lock:
                 task_id = params.get("task_id")
                 original = self._task_inputs.get(task_id)
+                if original and original.get("tool_id") == "wps-writer" and original.get("action", "run") == "run":
+                    raise ValueError("不能整批重试，请返回 WPS 写入工具核对各目标结果。")
                 if not original or self.registry.snapshot(task_id).state.value != "failed":
                     raise ValueError("只能重试有原始参数的失败任务")
                 return original
@@ -264,6 +267,18 @@ class ToolboxService:
             store = CredentialStore(self.paths.workspace)
             store.save(params.get("username", ""), params.get("password") or store.load().get("password", ""))
             return True
+        if method == "wps.recovery":
+            from .wps_recovery import recovery_view
+            return recovery_view(self.paths, params["config"])
+        if method == "wps.review":
+            from .wps_recovery import finish_pending
+            with self._lock:
+                if any(self._tasks.get(s.task_id) == "wps-writer" for s in self.registry.active_snapshots()):
+                    raise ValueError("写入任务尚未结束。")
+                if params.get("reviewed") is not True:
+                    raise ValueError("请先核对在线表格。")
+                finish_pending(self.paths, params.get("revision"))
+                return True
         if method == "wps.get":
             from toolbox_shared.wps_config import load_runtime_config, normalize_runtime_config
             local_path = data_path(self.paths.wps_writer_dir) / "wps_excel_to_kdocs_config.json"
