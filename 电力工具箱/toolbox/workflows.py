@@ -420,7 +420,7 @@ def execute_wps(paths, action, p, log):
         return dict(message=status.message, state=status.state, started=result.get("started", False))
     mappings = []
     indexes = [int(v.strip()) - 1 for v in p["selected_indexes"].split(",")]
-    from .wps_recovery import targets_for, plan_write, checkpoint, finish_pending
+    from .wps_recovery import targets_for, describe_target, plan_write, checkpoint, finish_pending
     targets = targets_for(config, indexes)
     if action == "run":
         batch = plan_write(paths, targets, operation)
@@ -436,7 +436,7 @@ def execute_wps(paths, action, p, log):
         raise ValueError("所选配置没有写入区域")
     if action == "preview":
         return dict(message=f"共 {len(prepared)} 个写入区域，涉及 {len({v.kdocs_url for v in prepared})} 份目标表格。", regions=[
-            dict(index=v.index, target=targets[v.kdocs_url]["label"], sheet=v.target_sheet,
+            dict(index=v.index, target=describe_target(targets[v.kdocs_url]), sheet=v.target_sheet,
                  range=v.target_range, values=v.values) for v in prepared])
     groups = {}
     for item in prepared:

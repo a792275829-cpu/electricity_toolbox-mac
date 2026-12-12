@@ -38,10 +38,12 @@ def _digest(value):
     return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def _display_name(text, url, fallback=""):
+    return fallback if "://" in text or text.startswith("//") or text == url else text
+
+
 def label(config, url):
-    title = config.get("document_titles", {}).get(url, "")
-    if "://" in title or title == url:
-        title = ""
+    title = _display_name(config.get("document_titles", {}).get(url, ""), url)
     return " · ".join(filter(None, (title, urlsplit(url).hostname, _digest(url)[:8])))
 
 
@@ -55,10 +57,14 @@ def targets_for(config, indexes):
         target = targets.setdefault(url, dict(label=label(config, url), state="pending",
                                               keys=[], names=[], ranges=[]))
         target["keys"].append(_digest(row))
-        target["names"].append(row["name"])
+        target["names"].append(_display_name(row["name"], url, f"配置 {index + 1}"))
         target["ranges"].extend(f'{r["target_sheet"]}!{r["target_start"]}:{r["target_end"]}'
                                 for r in row["regions"])
     return targets
+
+
+def describe_target(target):
+    return f'{target["label"]}（配置：{"、".join(target["names"])}）'
 
 
 def describe_write(p):
@@ -66,7 +72,7 @@ def describe_write(p):
         return ""
     config = normalize_runtime_config(json.loads(p["config"]))
     targets = targets_for(config, [int(i) - 1 for i in p["selected_indexes"].split(",")])
-    return "\n".join(f'{t["label"]}（{"、".join(t["names"])}）：{"、".join(t["ranges"])}'
+    return "\n".join(f'{describe_target(t)}：{"、".join(t["ranges"])}'
                      for t in targets.values())
 
 

@@ -1401,7 +1401,9 @@ export function WpsEditor({
               title={`${region.target} · ${region.sheet}!${region.range}`}
             >
               <div className="preview-values">
-                <table aria-label={`${region.sheet} ${region.range}`}>
+                <table
+                  aria-label={`${region.target} · ${region.sheet}!${region.range}`}
+                >
                   <thead>
                     <tr>
                       {region.values[0]?.map((_: unknown, index: number) => (

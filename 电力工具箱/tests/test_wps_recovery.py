@@ -22,7 +22,7 @@ class WpsRecoveryTests(unittest.TestCase):
                  source_end="A1", target_sheet="汇总", target_start="B2", target_end="B2")])
             for letter in "ABC"]}
         self.calls = []
-        self.fail = True
+        self.fail_on_b = True
         self.enterContext(patch.object(wps, "prepare_mappings", self.prepare))
         self.enterContext(patch.object(wps, "write_to_wps", self.write))
 
@@ -33,7 +33,7 @@ class WpsRecoveryTests(unittest.TestCase):
 
     def write(self, url, group, log, **kwargs):
         self.calls.append(group[0].workbook_path[0])
-        if self.fail and self.calls[-1] == "B":
+        if self.fail_on_b and self.calls[-1] == "B":
             raise RuntimeError("连接已中断")
         return dict(saved=True, results=[dict(index=item.index, value=500) for item in group])
 
@@ -62,7 +62,7 @@ class WpsRecoveryTests(unittest.TestCase):
             self.apply("2", revision=revision)
         self.assertEqual(self.calls, ["A", "B"])
         self.apply("1", revision=revision)
-        self.fail = False
+        self.fail_on_b = False
         with self.assertRaisesRegex(ValueError, "尚未核对"):
             self.apply("2", revision=revision, reviewed=True)
         revision = self.recovery()["revision"]
@@ -100,6 +100,34 @@ class WpsRecoveryTests(unittest.TestCase):
         self.assertIn("汇总!B2:B2", confirmation)
         self.assertEqual(self.calls, [])
         self.assertIsNone(self.recovery())
+
+    def test_preview_identifies_selected_configs_without_exposing_links(self):
+        a, b, c = self.config["configs"]
+        a["name"] = "早班"
+        b["name"] = "晚班"
+        c["kdocs_url"] = a["kdocs_url"]
+        c["name"] = "汇总表"
+        self.config["document_titles"] = {
+            a["kdocs_url"]: "日报",
+            b["kdocs_url"]: b["kdocs_url"],
+        }
+        preview = self.apply("2,1,3", action="preview")
+        second, first, third = [r["target"] for r in preview["regions"]]
+        self.assertEqual(first, third)
+        self.assertIn("日报", first)
+        self.assertIn("早班、汇总表", first)
+        self.assertIn("晚班", second)
+        self.assertNotIn("日报", second)
+        self.assertNotIn("redacted", json.dumps(preview))
+        b["name"] = b["kdocs_url"]
+        confirmation = self.service.confirmation("wps-writer", "run", dict(
+            config=json.dumps(self.config), selected_indexes="2"))
+        fallback = self.apply("2", action="preview")["regions"][0]["target"]
+        self.assertIn("配置 2", fallback)
+        self.assertIn(fallback, confirmation)
+        self.assertNotIn("redacted", confirmation)
+        self.assertNotIn("invalid/B", confirmation)
+        self.assertEqual(self.calls, [])
 
     def test_history_never_replays_legacy_wps_batch(self):
         self.service._task_inputs["old"] = dict(tool_id="wps-writer", action="run", values={})
