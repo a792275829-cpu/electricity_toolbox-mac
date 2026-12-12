@@ -38,6 +38,8 @@ class DesktopService(ToolboxService):
             self.emit(dict(event=dict(kind="task-finished", name=snapshot.name, state=snapshot.state.value)))
 
     def call(self, method, params):
+        if method == "health.startup":
+            return {"version": self.updater.current}
         if method == "updates.reserve":
             self.updater.prepare_update()
             return super().call('prepare_update', {})

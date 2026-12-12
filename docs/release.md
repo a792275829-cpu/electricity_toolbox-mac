@@ -12,12 +12,28 @@ cd desktop && npm ci && npm run build -- --bundles app && cd ..
 .venv/bin/python packaging/tauri/build_dmg.py desktop/src-tauri/target/release/bundle/macos/电力工具箱.app --output dist
 ```
 
-GitHub 正式发布（`.github/workflows/desktop-ci.yml`、`desktop-release.yml`，运行于 `macos-15` arm64，最低部署 macOS 14）：
+## GitHub 正式发布
 
-1. 提交源码并确保 Desktop checks 通过。
-2. `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更内容" --highlight "发布要点"`（要点 3–6 条、每条 ≤ 120 字；自动裁剪 `CHANGELOG.md` 为最新 3 个正式版本），提交变更。
-3. `.venv/bin/python packaging/tauri/version.py check --tag vX.Y.Z --require-notes`，创建并推送标签 `vX.Y.Z`。
-4. Actions 构建 DMG、为最近三个同系列正式版生成并实测还原验签直达补丁、上传附件并核对摘要后发布。
+构建使用 `macos-15` arm64，最低部署 macOS 14。GitHub 仓库全名必须与更新器的 `REPOSITORY` 完全一致，旧版客户端使用 `a792275829-cpu/electricity-toolbox-scripts`。`main` 允许日常直推，禁止强推和删除。正式 `v*` 标签禁止移动或删除，使用附注标签。临时分支使用 `codex/*`。保持 Immutable Releases 启用，新正式发布的标签和附件由 GitHub 锁定。
+
+| 版本 | 适用变更 | 更新方式 |
+| --- | --- | --- |
+| 修订版 `0.1.40 → 0.1.41` | 缺陷修复、性能或兼容性改进 | `delta` 生成直达补丁并始终发布完整 DMG。必要时可用 `full` 重设基线 |
+| 次版本 `0.1.40 → 0.2.0` | 关键功能、较大界面或工作流调整 | `full`，修订号归零 |
+| 主版本 `0.x.x → 1.0.0` | 重大架构、数据契约或不兼容变更 | `full`，次版本号和修订号归零 |
+
+1. 日常把具体变更记入 `CHANGELOG.md` 的 `未发布`。定版时执行 `version.py set X.Y.Z --notes "变更内容" --highlight "要点一" --highlight "要点二" --highlight "要点三"`。使用 `.venv/bin/python packaging/tauri/version.py` 调用脚本，每条变更 ≤ 200 字，发布要点 3–6 条、每条 ≤ 120 字，记录不得重复。日志保留最近三个正式版本。
+2. 执行 `version.py check --tag vX.Y.Z --require-notes`，提交并推送到 `main`。等待这次提交的 Desktop checks 通过。运行器分配失败时重跑原 SHA 的检查。
+3. 仓库所有者在 Actions 的 **Desktop release**（`desktop-publish.yml`）选择 `main`，输入正式标签、40 位提交 SHA 和更新方式。工作流按仓库串行，核对实际仓库、操作者、`main`、对应 CI、版本递增与标签指向。版本使用无前导零的 `X.Y.Z`，并高于已公开的最高正式版本。
+4. 只有发布任务具有写权限，由它创建附注标签和草稿。只读构建任务确认草稿后运行完整测试、构建 DMG，并从最多三个近期同系列历史 DMG 生成直达补丁，逐个实测还原和验签。构建失败可使用原 SHA 和原更新方式重试，源码有变化则使用更高版本号。
+5. 发布任务核对草稿附件、校验文件及补丁索引后才设为 Latest。发布后回读公开 Latest、附件锁定状态、校验文件、索引和客户端更新检测。测试或附件校验失败时草稿保留，正式版保持原状。公开回读失败需检查发布状态并按下节处置。
+
+## 回滚与紧急修复
+
+- 增量处理失败时客户端回退完整 DMG。替换应用后，新进程须在 120 秒内完成桌面初始化，并通过 Python 服务回传相同版本。进程提前退出、结果无效或超时时恢复上一版，自动更新辅助进程重新打开旧应用。安装失败日志位于 `~/Applications/.toolbox-update/startup-*.log` 或自动更新结果记录给出的路径。
+- 更新成功后，上一版保留在 `~/Applications/.toolbox-update/previous.app`。若确认启动后出现崩溃，退出工具箱，将当前应用移到单独位置，再用保留的应用恢复原安装路径。业务数据按 [桌面端恢复说明](desktop.md#用户运行目录-v2) 处理。若涉及数据迁移，先单独备份现有业务数据，再用对应迁移前备份恢复。
+- 已公开版本存在重大缺陷时，在 GitHub Releases 将上一稳定版设为 Latest，并确认公开 `releases/latest` 和应用内更新检查均返回稳定版。客户端只接受更高版本，已升级用户通过本地备份恢复，或安装更高版本的紧急修复。紧急修复可选择 `full` 跳过问题版本的补丁历史；保留原正式标签和附件用于追溯。
+- 当前应用采用临时签名验证应用完整性，正式来源由仓库、附件摘要和不可变发布约束。接入 Apple Developer ID 和公证时，先配置签名证书及公证凭据，再对签名后的应用生成补丁和 DMG，并在干净 Mac 上验证 Gatekeeper。
 
 ## 脚本与资源职责（`packaging/tauri/`）
 
@@ -26,9 +42,9 @@ GitHub 正式发布（`.github/workflows/desktop-ci.yml`、`desktop-release.yml`
 | `build_support.py` / `prepare_payload.py` | 干净导出源码、隐私排除、锁定依赖构建运行环境与浏览器；`REQUIRED_RUNTIME_ASSETS` 校验必备模板、字体、日历与 [共用应用图标](../desktop/assets/README.md) |
 | `prepare_workspace.py` / `workspace_layout.py` | 托管 `app/` 安装升级与本地修改冲突保护；旧混合目录迁移至 v2（见 [desktop.md](desktop.md#用户运行目录-v2)） |
 | `migrate_forecast_data.py` / `migrate_samples.py` | 迁入预测数据总表或独立测试样例（校验哈希、保留已有改动，不入源码发行包） |
-| `version.py` | 统一版本与 `CHANGELOG.md`；`check --release-notes` 仅导要点并拼接 `packaging/tauri/release_notes.md`（无要点时回退整段） |
-| `build_dmg.py` / `install_user_app.py` | 生成用户安装 DMG；复制到 `~/Applications`、验签并自动打开，失败回滚，无需管理员权限 |
-| `build_updates.py` / `desktop/python/delta_update.py` | 为最近三版生成增量补丁并继承历史路径；客户端选总下载量最小路径，失败回退完整 DMG；跨主/次版本或 `--full-only` 重设基线 |
+| `version.py` | 统一版本与 `CHANGELOG.md`；`check --release-notes` 仅导要点并拼接 `packaging/tauri/release_notes.md` |
+| `build_dmg.py` / `install_user_app.py` | 生成用户安装 DMG，验签并等待桌面和 Python 服务就绪，失败回滚，成功保留上一版 |
+| `build_updates.py` / `desktop/python/delta_update.py` | 为最近三版生成增量补丁，并继承仍可用的公开历史附件；客户端选总下载量最小路径，失败回退完整 DMG；跨主/次版本或 `--full-only` 重设基线 |
 | `validate_installer.py` / `transfer_asset.py` | 发布前核对 DMG/补丁/索引与 GitHub SHA-256；大包直传中断时用 `transfer_asset.py` 分片补传至 `logs/release-<tag>/transfer/` |
 | `requirements-macos.lock` / `requirements-build-macos.lock` | 锁定发行 Python 依赖哈希与构建机字体子集化 wheel |
 

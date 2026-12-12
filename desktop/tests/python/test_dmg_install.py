@@ -50,6 +50,18 @@ class DmgInstallTests(unittest.TestCase):
         self.assertEqual((self.source / "Contents/Resources/template.txt").read_text(), "0.1.7")
         self.assertEqual(list(self.target.parent.glob(".toolbox-install-*")), [])
 
+    def test_legacy_updater_callback_uses_new_health_gate_and_retains_backup(self):
+        self.bundle(self.target, "0.1.6")
+        with (
+            patch.object(Path, "home", return_value=self.base),
+            patch.object(installer, "launch_and_confirm") as launch,
+        ):
+            installer.install(self.source, after_install=lambda _: self.fail("legacy open callback"))
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[-1], "0.1.7")
+        backup = self.target.parent / ".toolbox-update/previous.app"
+        self.assertEqual(installer.app_info(backup), (0, 1, 6))
+
     def test_failed_swap_restores_previous_app(self):
         self.bundle(self.target, "0.1.6")
         original = Path.rename

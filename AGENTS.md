@@ -55,5 +55,5 @@
 
 ## 版本与更新日志
 
-- 用 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更" --highlight "要点"` 同步版本与 `CHANGELOG.md`（每条 ≤ 200 字，要点 3–6 条、每条 ≤ 120 字）；`version.py set` 自动并入顶部 `## 未发布` 并将 `CHANGELOG.md` 裁剪为最新 3 个正式版本（更早历史以 GitHub Releases 与 Git 为准）。
+- 用 `.venv/bin/python packaging/tauri/version.py set X.Y.Z --notes "变更" --highlight "要点一" --highlight "要点二" --highlight "要点三"` 同步版本与 `CHANGELOG.md`（每条 ≤ 200 字，要点 3–6 条、每条 ≤ 120 字）；`version.py set` 自动并入顶部 `## 未发布` 并将 `CHANGELOG.md` 裁剪为最新 3 个正式版本（更早历史以 GitHub Releases 与 Git 为准）。
 - 发布前须通过 `version.py check --tag vX.Y.Z --require-notes` 与 `validate_installer.py`；仅发布 Apple 芯片完整 DMG、`.dmg.sha256`、`update-manifest.json` 及 `.patch.tar.xz`（最近 3 版直达补丁，发布前须用未改动旧版实测还原验签），不发布独立 `.app`/`.sig`/`latest.json`/PKG。操作细则见 `docs/release.md`。

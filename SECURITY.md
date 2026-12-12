@@ -6,7 +6,7 @@
 
 | 版本 | 支持状态 |
 | --- | --- |
-| 最新正式版（[Releases](https://github.com/a792275829-cpu/electricity_toolbox-mac/releases/latest)） | 支持 |
+| 最新正式版（[Releases](https://github.com/a792275829-cpu/electricity-toolbox-scripts/releases/latest)） | 支持 |
 | `main` 分支源码 | 支持 |
 | 历史旧版本 | 请通过应用内「开始更新」或下载最新 DMG 升级 |
 
@@ -16,7 +16,7 @@
 
 请通过 GitHub 私人安全通告渠道提交：
 
-- [提交私人安全报告](https://github.com/a792275829-cpu/electricity_toolbox-mac/security/advisories/new)
+- [提交私人安全报告](https://github.com/a792275829-cpu/electricity-toolbox-scripts/security/advisories/new)
 
 报告时建议提供：
 

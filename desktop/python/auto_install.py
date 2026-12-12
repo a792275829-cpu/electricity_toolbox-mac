@@ -145,11 +145,8 @@ def run(directory):
             if time.monotonic() >= deadline:
                 raise TimeoutError('等待工具箱正常退出超时，原应用未改动')
             time.sleep(.1)
-        # Reuse the image's verified installer, including its staging and rollback.
-        def launch(target):
-            verify(target, request['version'])
-            subprocess.run(['/usr/bin/open', '-n', str(target)], check=True)
-        installer.install(source, after_install=launch)
+        # The signed app starts under the image installer's health gate.
+        installer.install(source, launch=True)
         write_json(Path(request['result']), dict(version=request['version'], success=True))
     except Exception as exc:
         print(f'自动更新失败：{exc}', flush=True)

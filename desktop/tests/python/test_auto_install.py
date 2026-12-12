@@ -88,7 +88,7 @@ class AutoInstallGuards(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('codesign'), 'macOS required')
 class RealAutomaticInstallTests(unittest.TestCase):
-    def bundle(self, app, version):
+    def bundle(self, app, version, startup="healthy"):
         contents = app / 'Contents'
         (contents / 'MacOS').mkdir(parents=True)
         (contents / 'Resources').mkdir()
@@ -102,14 +102,24 @@ class RealAutomaticInstallTests(unittest.TestCase):
         marker = app.parent / f'{version}.launched'
         source = '''#import <AppKit/AppKit.h>
 #include <stdio.h>
+#include <unistd.h>
 int main(void) { @autoreleasepool {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     FILE *file = fopen(MARKER, "w");
     if (!file) return 1;
     fputs(VERSION, file); fclose(file);
+    const char *health = getenv("TOOLBOX_UPDATE_HEALTH_FILE");
+    if (health && STARTUP == 1) return 9;
+    if (health && STARTUP == 0) {
+        NSDictionary *message = @{@"version": @VERSION, @"pid": @(getpid())};
+        NSData *json = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
+        if (![json writeToFile:@(health) atomically:YES]) return 2;
+    }
+    if (health) sleep(2);
 } return 0; }
 '''.replace('MARKER', json.dumps(str(marker), ensure_ascii=False)).replace('VERSION', json.dumps(version))
+        source = source.replace('STARTUP', str({'healthy': 0, 'crash': 1, 'timeout': 2}[startup]))
         subprocess.run(['/usr/bin/clang', '-x', 'objective-c', '-framework', 'AppKit',
                         '-o', str(executable), '-'], input=source, text=True, check=True, capture_output=True)
         executable.chmod(0o755)
@@ -125,27 +135,31 @@ int main(void) { @autoreleasepool {
         self.exercise_handoff()
 
     def test_dmg_handoff_launch_failure_restores_and_relaunches_old_app(self):
-        self.exercise_handoff(launch_failure=True)
+        self.exercise_handoff(failure="launch")
 
-    def exercise_handoff(self, launch_failure=False):
+    def test_dmg_handoff_crash_restores_old_app(self):
+        self.exercise_handoff(failure="crash")
+
+    def test_dmg_handoff_service_timeout_restores_old_app(self):
+        self.exercise_handoff(failure="timeout")
+
+    def exercise_handoff(self, failure=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / 'Applications/电力工具箱.app'
             self.bundle(target, '0.1.0')
             image = root / 'image'
-            self.bundle(image / '电力工具箱.app', '0.2.0')
+            self.bundle(image / '电力工具箱.app', '0.2.0', startup=failure if failure in {'crash', 'timeout'} else 'healthy')
             # Only ignore unrelated real apps in this temporary installer fixture.
             installer = (ROOT / 'packaging/tauri/install_user_app.py').read_text()
             installer += ('\nensure_stopped = lambda: None\n_original_install = install\n'
                           'def install(source, **kwargs):\n'
                           f'    return _original_install(source, Path({str(target)!r}), **kwargs)\n')
-            if launch_failure:
-                installer += ('\n_original_target_install = install\n'
-                              'def install(source, **kwargs):\n'
-                              '    def fail_launch(target):\n'
-                              '        raise OSError("simulated launch failure")\n'
-                              '    kwargs["after_install"] = fail_launch\n'
-                              '    return _original_target_install(source, **kwargs)\n')
+            if failure == "launch":
+                installer += ('\ndef launch_and_confirm(*args):\n'
+                              '    raise OSError("simulated launch failure")\n')
+            if failure == "timeout":
+                installer += '\nSTARTUP_TIMEOUT = 0.5\n'
             (image / '安装到用户应用程序.py').write_text(installer)
             dmg = root / 'update.dmg'
             subprocess.run(['/usr/bin/hdiutil', 'create', '-ov', '-volname', 'ToolboxAutoUpdateTest',
@@ -170,12 +184,19 @@ int main(void) { @autoreleasepool {
                 old_process.wait(timeout=5)
                 manager.process.wait(timeout=30)
                 result = json.loads((root / 'state/update-result.json').read_text())
-                self.assertEqual(result['success'], not launch_failure, (result, (manager.directory / 'install.log').read_text()))
-                version = '0.1.0' if launch_failure else '0.2.0'
+                self.assertEqual(result['success'], failure is None, (result, (manager.directory / 'install.log').read_text()))
+                version = '0.1.0' if failure else '0.2.0'
                 self.assertEqual(app_version(target), version)
-                if launch_failure:
-                    self.assertIn('simulated launch failure', result['error'])
-                marker = (target.parent if launch_failure else image) / f'{version}.launched'
+                previous = target.parent / '.toolbox-update/previous.app'
+                if failure:
+                    errors = {"launch": "simulated launch failure", "crash": "退出（9）", "timeout": "0.5 秒内"}
+                    self.assertIn(errors[failure], result['error'])
+                    self.assertFalse(previous.exists())
+                    if failure != "launch":
+                        self.assertEqual(len(list(previous.parent.glob('startup-*.log'))), 1)
+                else:
+                    self.assertEqual(app_version(previous), '0.1.0')
+                marker = (target.parent if failure else image) / f'{version}.launched'
                 deadline = time.monotonic() + 5
                 while not marker.exists() and time.monotonic() < deadline:
                     time.sleep(.05)

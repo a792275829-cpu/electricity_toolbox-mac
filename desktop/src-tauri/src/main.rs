@@ -280,6 +280,36 @@ struct State {
     closed: AtomicBool,
 }
 
+fn confirm_update_start(app: &tauri::AppHandle) {
+    let Some(path) = std::env::var_os("TOOLBOX_UPDATE_HEALTH_FILE").map(PathBuf::from) else {
+        return;
+    };
+    let state = app.state::<State>();
+    let backend = match &state.backend {
+        Ok(backend) => Arc::clone(backend),
+        Err(error) => {
+            eprintln!("更新启动失败：{error}");
+            return;
+        }
+    };
+    let version = app.package_info().version.to_string();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<(), String> {
+            let reply = backend.request("health.startup", json!({}))?;
+            if reply["version"].as_str() != Some(version.as_str()) || backend.is_disconnected() {
+                return Err("Python 服务未确认当前版本".into());
+            }
+            let report = json!({ "version": version, "pid": std::process::id() });
+            let temporary = path.with_extension("tmp");
+            std::fs::write(&temporary, report.to_string()).map_err(|error| error.to_string())?;
+            std::fs::rename(temporary, path).map_err(|error| error.to_string())
+        })();
+        if let Err(error) = result {
+            eprintln!("更新启动确认失败：{error}");
+        }
+    });
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -545,9 +575,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("无法启动电力工具箱")
         .run(|app, event| {
-            #[cfg(target_os = "macos")]
             if matches!(&event, tauri::RunEvent::Ready) {
+                #[cfg(target_os = "macos")]
                 let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+                confirm_update_start(app);
             }
             if let Some(state) = app.try_state::<State>() {
                 match event {

@@ -254,19 +254,27 @@ class DeltaTests(unittest.TestCase):
         middle,new=self.app('1.0.2'),self.app('1.0.3')
         output=self.root/'release';output.mkdir()
         (output/'ElectricityToolbox-1.0.3-apple-silicon.dmg').write_bytes(b'F'*100_000)
-        history=dict(format=1,version='1.0.2',patches=[edge('1.0.1','1.0.2',10)])
+        published = edge('1.0.1', '1.0.2', 10)
+        missing = edge('1.0.0', '1.0.1', 10)
+        history=dict(format=1,version='1.0.2',patches=[published, missing])
         raw=json.dumps(history).encode();index_file=self.root/INDEX_NAME;index_file.write_bytes(raw)
         prior=dict(tag_name='v1.0.2',draft=False,prerelease=False,assets=[
-            asset(INDEX_NAME,raw,'1.0.2'),asset('ElectricityToolbox-1.0.2-apple-silicon.dmg',b'old','1.0.2')])
+            asset(INDEX_NAME,raw,'1.0.2'),asset('ElectricityToolbox-1.0.2-apple-silicon.dmg',b'old','1.0.2'),
+            published])
         def fetch(release,row,directory):
             return index_file if row['name']==INDEX_NAME else self.root/'old.dmg'
-        with patch('build_updates.verify_app'),patch('build_updates.gh_json',return_value=[prior]), \
+        with patch('build_updates.verify_app'),patch('build_updates.published_releases',return_value=[prior]), \
              patch('build_updates.fetch_asset',side_effect=fetch), \
              patch('build_updates.mounted_app',return_value=nullcontext(middle)):
             folder=build(new,output)
         index=json.loads((folder/INDEX_NAME).read_text())
         self.assertEqual([e['target'] for e in select_route(index,'1.0.1','1.0.3',100_000,REPOSITORY)],
                          ['1.0.2','1.0.3'])
+        self.assertNotIn(missing, index['patches'])
+        from build_updates import published_edges
+        invalid = dict(published, size=99)
+        with self.assertRaisesRegex(ValueError, '历史补丁附件与索引不一致'):
+            list(published_edges([invalid], [prior]))
 
     def test_draft_temporary_urls_are_valid_only_before_publication(self):
         e=edge('1.0.1','1.0.3',10)
@@ -294,6 +302,22 @@ class DeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate(bad,index_file)
         index_file.write_text('{}')
         with self.assertRaises(ValueError):validate(data,index_file)
+
+    def test_publication_compares_checksum_file_content_to_dmg_digest(self):
+        name = 'ElectricityToolbox-1.0.3-apple-silicon.dmg'
+        full = asset(name, b'dmg contents')
+        checksum = self.root / (name + '.sha256')
+        raw = f'{full["digest"].split(":")[1]}  {name}\n'.encode()
+        checksum.write_bytes(raw)
+        data = dict(tag_name='v1.0.3', assets=[full, asset(checksum.name, raw)])
+        validate(data, checksum_path=checksum)
+        incorrect = b'0' * 64 + raw[64:]
+        checksum.write_bytes(incorrect)
+        with self.assertRaisesRegex(ValueError, '附件摘要与 GitHub 不一致'):
+            validate(data, checksum_path=checksum)
+        data['assets'][-1] = asset(checksum.name, incorrect)
+        with self.assertRaisesRegex(ValueError, 'DMG 校验文件'):
+            validate(data, checksum_path=checksum)
 
     def test_history_cache_requires_exact_remote_size_and_digest(self):
         from build_updates import fetch_asset

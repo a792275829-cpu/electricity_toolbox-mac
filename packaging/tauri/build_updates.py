@@ -18,8 +18,24 @@ from delta_update import (FORMAT, INDEX_NAME, apply_patch, app_version, create_p
 from github_update import REPOSITORY, UpdateError, version_parts
 
 
-def gh_json(*args):
-    return json.loads(subprocess.check_output(['gh', *args], text=True))
+def published_releases():
+    pages = json.loads(subprocess.check_output(
+        ['gh', 'api', '--paginate', '--slurp', f'repos/{REPOSITORY}/releases?per_page=100'], text=True))
+    return [release for page in pages for release in page if not release['draft'] and not release['prerelease']]
+
+
+def published_edges(edges, releases):
+    by_target = {
+        release['tag_name'].removeprefix('v'): {asset['name']: asset for asset in release['assets']}
+        for release in releases
+    }
+    for edge in edges:
+        asset = by_target.get(edge['target'], {}).get(edge['name'])
+        if asset is None:
+            continue
+        if any(edge[key] != asset.get(key) for key in ('size', 'digest', 'browser_download_url')):
+            raise UpdateError(f'历史补丁附件与索引不一致：{edge["name"]}')
+        yield edge
 
 
 def release_asset(release, name):
@@ -99,9 +115,7 @@ def build(app, output, full_only=False, base_apps=(), fetch_history=True, limit=
     if not full_only:
         previous = []
         if fetch_history:
-            releases = gh_json('api', f'repos/{REPOSITORY}/releases?per_page=100')
-            previous = sorted((r for r in releases if not r['draft'] and not r['prerelease']
-                               and version_parts(r['tag_name']) < version_parts(target)),
+            previous = sorted((r for r in published_releases() if version_parts(r['tag_name']) < version_parts(target)),
                               key=lambda r: version_parts(r['tag_name']), reverse=True)
         with tempfile.TemporaryDirectory(prefix='toolbox-update-history-') as tmp:
             cache = Path(tmp)
@@ -112,7 +126,11 @@ def build(app, output, full_only=False, base_apps=(), fetch_history=True, limit=
                 previous_version = previous[0]['tag_name'].removeprefix('v')
                 # Validate every inherited edge even if no route is requested.
                 select_route(history, '0.0.0', previous_version, full.stat().st_size, REPOSITORY)
-                index['patches'].extend(history['patches'])
+                available = list(published_edges(history['patches'], previous))
+                missing = len(history['patches']) - len(available)
+                if missing:
+                    print(f'已跳过 {missing} 条缺少公开附件的历史补丁记录', file=sys.stderr)
+                index['patches'].extend(available)
             for old in base_apps:
                 if version_parts(app_version(old))[:2] == version_parts(target)[:2]:
                     edge = build_one(old, app, assets, full.stat().st_size)

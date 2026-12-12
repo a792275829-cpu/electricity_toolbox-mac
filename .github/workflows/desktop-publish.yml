@@ -1,0 +1,216 @@
+name: Desktop release
+run-name: Release ${{ inputs.tag }} @ ${{ inputs.commit }} (${{ inputs.mode }})
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 正式版本标签（vX.Y.Z）
+        required: true
+        type: string
+      commit:
+        description: 已通过 Desktop checks 的完整 main 提交 SHA
+        required: true
+        type: string
+      mode:
+        description: 更新方式（跨主版本或次版本选择 full）
+        required: true
+        type: choice
+        options:
+          - full
+          - delta
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+  RELEASE_TAG: ${{ inputs.tag }}
+  RELEASE_SHA: ${{ inputs.commit }}
+  RELEASE_MODE: ${{ inputs.mode }}
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      tag_exists: ${{ steps.gate.outputs.tag_exists }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Authorize candidate from main
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 packaging/tauri/release_gate.py "$RELEASE_TAG" "$RELEASE_SHA" "$RELEASE_MODE"
+  build:
+    name: Build release assets
+    needs: preflight
+    timeout-minutes: 120
+    runs-on: macos-15
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Wait for the publisher to reserve the tag and draft
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)" == "true" ]]; do
+            sleep 10
+          done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.23.3"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.13.7"
+          python-version: "3.11.15"
+          activate-environment: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ env.TARGET }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop/src-tauri -> target
+      - run: >-
+          uv pip install --python python --require-hashes --no-deps --only-binary :all: -r packaging/tauri/requirements-macos.lock -r packaging/tauri/requirements-build-macos.lock
+      - run: python -m playwright install chromium
+      - run: npm ci
+        working-directory: desktop
+      - run: npm test
+        working-directory: desktop
+      - run: python native/price-xlsx/build.py
+      - name: Run all Python modules in isolated processes
+        run: python tooling/run_tests.py --native --report logs/ci-tests.json
+        env:
+          TOOLBOX_REPORT_PDF_E2E: "1"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: python-test-results
+          path: logs/ci-tests.json
+      - run: python packaging/tauri/prepare_payload.py --target ${{ env.TARGET }}
+        env:
+          FORECAST_MASTER_URL: ${{ secrets.FORECAST_MASTER_URL }}
+          FORECAST_MASTER_SHA256: ${{ vars.FORECAST_MASTER_SHA256 }}
+      - run: cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
+      - name: Build application for DMG
+        working-directory: desktop
+        run: npm run build -- --target ${{ env.TARGET }} --bundles app
+      - name: Build Apple Silicon installer and verify restored patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app="desktop/src-tauri/target/${{ env.TARGET }}/release/bundle/macos/电力工具箱.app"
+          python packaging/tauri/build_dmg.py "$app" --output dist
+          update_args=()
+          if [[ "$RELEASE_MODE" == "full" ]]; then update_args+=(--full-only); fi
+          python packaging/tauri/build_updates.py "$app" --output dist "${update_args[@]}"
+          (cd dist && shasum -a 256 -c ./*.dmg.sha256)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apple-silicon-release
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/ElectricityToolbox-*-apple-silicon.dmg
+            dist/ElectricityToolbox-*-apple-silicon.dmg.sha256
+            dist/updates/update-manifest.json
+            dist/updates/*.patch.tar.xz
+  publish:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Reserve the confirmed commit and mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_EXISTS: ${{ needs.preflight.outputs.tag_exists }}
+        run: |
+          git fetch origin "$RELEASE_SHA"
+          git checkout --detach "$RELEASE_SHA"
+          python3 packaging/tauri/version.py check --tag "$RELEASE_TAG" --require-notes --repository "$GITHUB_REPOSITORY" --release-notes "$RUNNER_TEMP/release-notes.md"
+          if [[ "$TAG_EXISTS" == "false" ]]; then
+            git -c "user.name=github-actions[bot]" -c user.email=41898282+github-actions[bot]@users.noreply.github.com tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG ($RELEASE_MODE)" "$RELEASE_SHA"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft-state"; then
+            test "$(cat "$RUNNER_TEMP/draft-state")" = "true"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "电力工具箱 $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+      - name: Wait for successful read-only build
+        timeout-minutes: 135
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100"               --jq '[.jobs[] | select(.name == "Build release assets")][0] | if .status == "completed" then .conclusion else "pending" end')"
+            case "$status" in
+              success) break ;;
+              pending) sleep 20 ;;
+              *) echo "::error::Apple Silicon 构建结果为 $status，保留发布草稿。"; exit 1 ;;
+            esac
+          done
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: apple-silicon-release
+          path: release-files
+      - name: Recheck authorization and validate draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 packaging/tauri/release_gate.py "$RELEASE_TAG" "$RELEASE_SHA" "$RELEASE_MODE" --require-tag
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = "true"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/draft-assets"
+          while IFS= read -r asset; do
+            if [[ "$asset" == *.patch.tar.xz && ! -f "release-files/updates/$asset" ]]; then
+              gh release delete-asset "$RELEASE_TAG" "$asset" --yes
+            fi
+          done < "$RUNNER_TEMP/draft-assets"
+          gh release upload "$RELEASE_TAG" release-files/*.dmg release-files/*.dmg.sha256 release-files/updates/* --clobber
+          release_id="$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/draft.json"
+          mkdir "$RUNNER_TEMP/draft"
+          gh release download "$RELEASE_TAG" --pattern update-manifest.json --pattern '*.dmg.sha256' --dir "$RUNNER_TEMP/draft"
+          python3 packaging/tauri/validate_installer.py "$RUNNER_TEMP/draft.json" --index "$RUNNER_TEMP/draft/update-manifest.json" --checksum "$RUNNER_TEMP/draft/"*.dmg.sha256
+      - name: Publish and verify the public updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          unset GH_TOKEN
+          check="$RUNNER_TEMP/public"
+          mkdir "$check"
+          for attempt in {1..6}; do
+            if curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" > "$check/release.json" &&
+               jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .immutable == true' "$check/release.json"; then
+              break
+            fi
+            if [[ "$attempt" == 6 ]]; then
+              echo "::error::正式发布已经提交，公开 Latest 或附件锁定回读失败。"
+              exit 1
+            fi
+            sleep 5
+          done
+          jq -r '.assets[] | select(.name == "update-manifest.json" or (.name | endswith(".dmg.sha256"))) | .browser_download_url' "$check/release.json" > "$check/urls"
+          while IFS= read -r url; do
+            [[ "$url" == "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/"* ]]
+            curl --fail --silent --show-error --retry 4 --max-time 45 --location "$url" -o "$check/${url##*/}"
+          done < "$check/urls"
+          python3 packaging/tauri/validate_installer.py "$check/release.json" --index "$check/update-manifest.json" --checksum "$check/"*.dmg.sha256 --public
+          echo "已验证 $RELEASE_TAG · $RELEASE_SHA · $RELEASE_MODE" >> "$GITHUB_STEP_SUMMARY"

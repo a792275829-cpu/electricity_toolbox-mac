@@ -34,6 +34,7 @@ def verify_result():
     assert (expected.parent / '0.1.14.launched').read_text() == '0.1.14'
     assert (folder / 'data/config.json').read_text() == 'business sentinel'
     assert not list(target.parent.glob('.toolbox-install-*'))
+    assert auto_install.app_version(target.parent / '.toolbox-update/previous.app') == '0.1.13'
     report = dict(base='0.1.13', target='0.1.14', installed=True, relaunched=True,
                   exact_inventory=True, codesign=True, data_preserved=True,
                   transport='real Rust Backend.request / Python JSON-lines service',
