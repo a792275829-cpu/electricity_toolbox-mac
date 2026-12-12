@@ -9,7 +9,7 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
 import { Button, Frame, Modal, Segments, choosePath } from "./controls";
 import { Icon } from "./icons";
-import { normalizeCell, validCell } from "./wpsRegions";
+import { normalizeCell, validCell, wpsNarrow } from "./wpsRegions";
 import { TextField } from "./PageForms";
 import { wpsConnectionStatus, copyTableRow, type Values } from "./types";
 
@@ -116,13 +116,13 @@ function DocumentEditor({
     return value;
   }
 
-  async function saveDraft() {
-    if (savingNow.current || confirming.current || reading) return;
+  async function saveDraft(): Promise<boolean> {
+    if (savingNow.current || confirming.current || reading) return false;
     const current = readDraft();
     const problem = validateDraft(current);
     if (problem) {
       setSaveState({ text: problem, failed: true });
-      return;
+      return false;
     }
     savingNow.current = true;
     setSaving(true);
@@ -154,14 +154,16 @@ function DocumentEditor({
             )
             ?.focus(),
         );
-        return;
+        return false;
       }
       const error = await save(current);
       if (error) throw new Error(error);
       baseline.current = copy(current);
       setSaveState({ text: "配置已保存", failed: false });
+      return true;
     } catch (error) {
       setSaveState({ text: `配置保存失败：${String(error)}`, failed: true });
+      return false;
     } finally {
       setSaving(false);
       savingNow.current = false;
@@ -176,12 +178,12 @@ function DocumentEditor({
     if (savingNow.current || confirming.current) return false;
     if (!hasUnsavedChanges()) return true;
     confirming.current = true;
+    let choice: string;
     try {
-      return await ask("当前配置有未保存的修改，确认放弃？", {
-        title: "放弃修改",
+      choice = await message("当前配置有未保存的修改。", {
+        title: "未保存的修改",
         kind: "warning",
-        okLabel: "放弃修改",
-        cancelLabel: "继续编辑",
+        buttons: { yes: "保存并继续", no: "放弃修改", cancel: "继续编辑" },
       });
     } catch (error) {
       setSaveState({ text: String(error), failed: true });
@@ -189,6 +191,10 @@ function DocumentEditor({
     } finally {
       confirming.current = false;
     }
+    if (choice === "放弃修改" || choice === "No") return true;
+    if (choice !== "保存并继续" && choice !== "Yes") return false;
+    // 保存失败（校验不通过或写入报错）时留在当前编辑态，错误已在详情底栏展示。
+    return await saveDraft();
   }
 
   useImperativeHandle(guard, () => ({
@@ -616,6 +622,9 @@ export function WpsEditor({
     config.configs?.length ? 0 : null,
   );
   const [drilled, setDrilled] = useState(false);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const body = useRef<HTMLDivElement>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const detailGuard = useRef<DocumentEditorGuard>(null);
   const persisting = useRef(false);
@@ -754,7 +763,7 @@ export function WpsEditor({
       setEditorVersion((version) => version + 1);
     }
     setDrilled(true);
-    if (window.matchMedia("(max-width: 1159px)").matches)
+    if (wpsNarrow(body.current?.clientWidth ?? 0))
       requestAnimationFrame(() =>
         document.getElementById("field-name")?.focus(),
       );
@@ -786,6 +795,9 @@ export function WpsEditor({
 
   async function move(index: number, delta: number) {
     if (!(await canLeave())) return;
+    // 「保存并继续」可能刚写入配置，须读取最新值而非本次渲染的闭包。
+    const configs: Values[] = configRef.current.configs ?? [];
+    const editing = editingRef.current;
     const next = index + delta;
     if (next < 0 || next >= configs.length) return;
     const rows = [...configs];
@@ -801,6 +813,7 @@ export function WpsEditor({
 
   async function duplicate(index: number) {
     if (!(await canLeave())) return;
+    const configs: Values[] = configRef.current.configs ?? [];
     const result = copyTableRow(configs, index, true);
     await changeRows(
       result.rows,
@@ -820,6 +833,8 @@ export function WpsEditor({
       }))
     )
       return;
+    const configs: Values[] = configRef.current.configs ?? [];
+    const editing = editingRef.current;
     const rows = configs.filter((_, row) => row !== index);
     const next =
       editing === null
@@ -864,12 +879,19 @@ export function WpsEditor({
       document_titles: titles,
       recent_urls: urls,
     });
-    if (!error) setEditing(index);
+    if (!error) {
+      editingRef.current = index;
+      setEditing(index);
+    }
     return error;
   }
 
   return (
-    <div className="wps-body" data-drilled={drilled && !!initialDraft}>
+    <div
+      className="wps-body"
+      ref={body}
+      data-drilled={drilled && !!initialDraft}
+    >
       <div className="wps-topbar">
         <span
           className={`badge ${login.state === "logged_in" ? "success" : login.state === "logged_out" ? "warning" : ""}`}
@@ -1040,8 +1062,8 @@ export function WpsEditor({
                   if (
                     await persist({
                       ...imported,
-                      recent_urls: config.recent_urls,
-                      document_titles: config.document_titles,
+                      recent_urls: configRef.current.recent_urls,
+                      document_titles: configRef.current.document_titles,
                     })
                   )
                     return;

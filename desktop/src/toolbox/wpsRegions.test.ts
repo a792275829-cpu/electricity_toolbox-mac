@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanMarketCell,
   marketRowAfterKey,
   normalizeCell,
   parseMarketPaste,
+  planMarketPaste,
   validCell,
+  wpsNarrow,
 } from "./wpsRegions";
 
 describe("WPS region coordinates", () => {
@@ -36,5 +39,41 @@ describe("manual market input", () => {
     expect(marketRowAfterKey("ArrowUp", false, 0, 3)).toBe(0);
     expect(marketRowAfterKey("ArrowDown", false, 2, 3)).toBe(2);
     expect(marketRowAfterKey("Tab", false, 0, 3)).toBeNull();
+  });
+
+  it("normalizes full-width digits, separators and placeholder dashes", () => {
+    expect(cleanMarketCell("１，２３４．５")).toBe("1234.5");
+    expect(cleanMarketCell("\u2212 12")).toBe("-12");
+    expect(cleanMarketCell("1\u00a0234")).toBe("1234");
+    for (const blank of ["-", "--", "—", "——", " / "])
+      expect(cleanMarketCell(blank)).toBe("");
+    expect(cleanMarketCell("12%")).toBe("12%");
+  });
+
+  it("plans paste from the focused cell and counts dropped non-empty cells", () => {
+    const plan = planMarketPaste(
+      [
+        ["1", "2", "3"],
+        ["4", ""],
+        ["5", "6"],
+      ],
+      1,
+      1,
+      3,
+      2,
+    );
+    expect(plan.cells).toEqual([
+      { row: 1, col: 1, text: "1" },
+      { row: 2, col: 1, text: "4" },
+    ]);
+    expect(plan.rows).toBe(2);
+    expect(plan.dropped).toBe(4);
+  });
+});
+
+describe("WPS layout", () => {
+  it("switches to drill-down by workspace width, not window width", () => {
+    expect(wpsNarrow(859)).toBe(true);
+    expect(wpsNarrow(860)).toBe(false);
   });
 });

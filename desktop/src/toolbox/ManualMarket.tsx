@@ -11,7 +11,11 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { call } from "../api";
 import { Button, Modal, shiftDate } from "./controls";
 import type { Values } from "./types";
-import { marketRowAfterKey, parseMarketPaste } from "./wpsRegions";
+import {
+  marketRowAfterKey,
+  parseMarketPaste,
+  planMarketPaste,
+} from "./wpsRegions";
 
 const valueTypes = ["value", "comparison"] as const;
 const marketTabs = [
@@ -56,6 +60,8 @@ export function ManualMarket({
   const immediatePreview = useRef(false);
   const savingNow = useRef(false);
   const [pasteStatus, setPasteStatus] = useState("");
+  // 粘贴会拦截浏览器默认行为，需自备一步撤销；任何后续手工编辑即失效。
+  const [pasteUndo, setPasteUndo] = useState<Values | null>(null);
   const confirming = useRef(false);
   async function loadFields() {
     setFieldsError("");
@@ -110,6 +116,7 @@ export function ManualMarket({
   function change() {
     revision.current++;
     setPasteStatus("");
+    setPasteUndo(null);
     setData(readManual());
   }
   const hasText = (record: Values, key: string, type: string) =>
@@ -189,6 +196,7 @@ export function ManualMarket({
     revision.current++;
     setData(readManual());
     setPasteStatus("");
+    setPasteUndo(null);
     setPeriod(next);
   }
 
@@ -200,21 +208,39 @@ export function ManualMarket({
     const matrix = parseMarketPaste(event.clipboardData.getData("text/plain"));
     if (!matrix) return;
     event.preventDefault();
-    const next = readManual();
-    const rows = matrix.slice(0, fields.length - row);
-    rows.forEach((cells, index) => {
-      const { key } = fields[row + index];
-      const values = { ...next[period][key] };
-      cells.slice(0, valueTypes.length - col).forEach((text, offset) => {
-        values[valueTypes[col + offset]] = text;
-      });
-      next[period][key] = values;
+    const before = readManual();
+    const next = { ...before, [period]: { ...before[period] } };
+    const plan = planMarketPaste(
+      matrix,
+      row,
+      col,
+      fields.length,
+      valueTypes.length,
+    );
+    plan.cells.forEach(({ row: r, col: c, text }) => {
+      const { key } = fields[r];
+      next[period][key] = { ...next[period][key], [valueTypes[c]]: text };
     });
     revision.current++;
     immediatePreview.current = true;
     setPreview(null);
     setData(next);
-    setPasteStatus(`已从剪贴板填充 ${rows.length} 行数据`);
+    setPasteUndo(before);
+    setPasteStatus(
+      `已从剪贴板填充 ${plan.rows} 行数据` +
+        (plan.dropped ? `，超出表格的 ${plan.dropped} 个单元格已忽略` : "") +
+        "（⌘Z 撤销）",
+    );
+  }
+
+  function undoPaste() {
+    if (!pasteUndo) return;
+    revision.current++;
+    immediatePreview.current = true;
+    setPreview(null);
+    setData(pasteUndo);
+    setPasteUndo(null);
+    setPasteStatus("已撤销粘贴");
   }
 
   function moveCell(
@@ -222,6 +248,18 @@ export function ManualMarket({
     row: number,
     type: string,
   ) {
+    if (
+      pasteUndo &&
+      event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      event.key.toLowerCase() === "z"
+    ) {
+      event.preventDefault();
+      undoPaste();
+      return;
+    }
     if (
       event.nativeEvent.isComposing ||
       event.metaKey ||
@@ -416,6 +454,7 @@ export function ManualMarket({
                 if (!confirmed) return;
                 revision.current++;
                 setPasteStatus("");
+                setPasteUndo(null);
                 setData({ ...data, [period]: {} });
               },
             );
@@ -426,6 +465,11 @@ export function ManualMarket({
         <span role="status" className="muted">
           {pasteStatus}
         </span>
+        {pasteUndo && (
+          <Button variant="quiet" disabled={saving} run={undoPaste}>
+            撤销粘贴
+          </Button>
+        )}
         <span className="toolbar-spacer" />
         <Button disabled={saving} run={() => void close()}>
           取消

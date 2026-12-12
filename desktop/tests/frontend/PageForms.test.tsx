@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PageForms } from "../../src/toolbox/PageForms";
 import { WpsEditor } from "../../src/toolbox/WpsEditor";
+import { WPS_SPLIT_MIN_WIDTH } from "../../src/toolbox/wpsRegions";
 import type { Tool } from "../../src/toolbox/types";
 vi.mock("../../src/api", () => ({ call: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -62,6 +64,16 @@ describe("all original business routes are reachable in React", () => {
   it("does not show an overwrite checkbox in the WPS editor", () => {
     const tool = tools.find((tool) => tool.id === "wps-writer")!;
     expect(render(tool)).not.toContain("覆盖非空单元格");
+  });
+  it("matches WPS container query breakpoint with wpsRegions constant", () => {
+    const css = readFileSync(
+      join(root, "desktop/src/toolbox/toolbox.css"),
+      "utf8",
+    );
+    expect(css).toContain(
+      `@container wps-body (max-width: ${WPS_SPLIT_MIN_WIDTH - 1}px)`,
+    );
+    expect(css).not.toMatch(/@media \(max-width: 1159px\)/);
   });
   it("keeps regular actions available and requires explicit WPS selection", () => {
     for (const tool of tools) {

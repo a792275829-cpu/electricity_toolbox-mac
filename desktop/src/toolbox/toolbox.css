@@ -1537,6 +1537,9 @@
   gap: var(--space-4);
   align-items: start;
 }
+.wps-body {
+  container: wps-body / inline-size;
+}
 .wps-master {
   min-width: 0;
   padding: var(--space-3);
@@ -1727,7 +1730,9 @@
   background: var(--delta-down-bg);
 }
 
-@media (max-width: 1159px) {
+/* 按 WPS 工作区实际宽度切换（与 wpsRegions.ts 的 WPS_SPLIT_MIN_WIDTH 一致），
+   右侧辅助栏展开时同样生效。 */
+@container wps-body (max-width: 859px) {
   .wps-workspace {
     display: block;
   }
