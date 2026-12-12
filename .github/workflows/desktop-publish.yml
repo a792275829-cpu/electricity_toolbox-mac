@@ -61,8 +61,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          until [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)" == "true" ]]; do
-            sleep 10
+          while true; do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '[.jobs[] | select(.name == "Publish release")][0] |
+                    if .status == "completed" and .conclusion != "success" then .conclusion
+                    else ([.steps[]? | select(.name == "Reserve the confirmed commit and mode" and .status == "completed")][0].conclusion // "pending") end')"
+            case "$status" in
+              success) break ;;
+              pending) sleep 10 ;;
+              *) echo "::error::创建发布草稿和附注标签的结果为 $status。"; exit 1 ;;
+            esac
           done
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -120,6 +128,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: apple-silicon-release
+          overwrite: true
           compression-level: 0
           if-no-files-found: error
           path: |
@@ -128,6 +137,7 @@ jobs:
             dist/updates/update-manifest.json
             dist/updates/*.patch.tar.xz
   publish:
+    name: Publish release
     needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 150
